@@ -159,6 +159,11 @@ impl App {
                 crate::fake::set_search_latency(n(cmd, "ms").unwrap_or(0).max(0) as u64);
                 ok()
             }
+            // Fake mode: the simulated player reports each seek this much later (a seek in flight).
+            "fake_seek_latency" => {
+                crate::fake::set_seek_latency(n(cmd, "ms").unwrap_or(0).max(0) as u64);
+                ok()
+            }
             "perf_start" => {
                 crate::perf::start();
                 json!({"ok": true})
@@ -490,6 +495,18 @@ impl App {
                 }
                 None => err("falta uri"),
             },
+            // SpotPlayer: Play next (the track menu that offers it is slice 12), and the queue's SAVE.
+            "queue_play_next" => match s(cmd, "uri") {
+                Some(uri) => {
+                    self.queue_play_next(uri.to_string());
+                    ok()
+                }
+                None => err("missing uri"),
+            },
+            "queue_save" => {
+                self.queue_save();
+                ok()
+            }
             "queue_clear" => {
                 self.queue_clear();
                 ok()
@@ -1872,6 +1889,8 @@ impl App {
             "search": {"query": self.search_query, "loading": self.search_loading, "pending": self.search_pending, "filter": self.search_filter, "result": search, "result_query": self.search_result_for},
             "focus_search": self.focus_search,
             "sp_search": self.sp.search.control_state(),
+            // SpotPlayer's Queue tab, by part: names in order, and the selected row.
+            "sp_queue": self.queue_control_state(),
             "folders": self.folders.iter().map(|f| json!({"id": f.id, "name": f.name, "playlists": f.playlists})).collect::<Vec<_>>(),
             "settings": serde_json::to_value(&self.settings).unwrap_or(Value::Null),
             "draft_dirty": self.draft != self.settings,

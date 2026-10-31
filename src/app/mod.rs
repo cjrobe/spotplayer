@@ -4057,6 +4057,8 @@ impl App {
                 }
             }
             Event::Position(ms) => {
+                // SpotPlayer: the seek in flight while scrubbing has landed.
+                self.sp.scrub.landed();
                 self.player.position_ms = ms;
                 self.player.position_at =
                     (self.player.state == PlayState::Playing).then(Instant::now);
@@ -4814,6 +4816,7 @@ impl App {
                     | Req::UpdatePlaylist { .. }
                     | Req::SetPlaylistImage { .. } => {
                         self.pending_dynamic = None;
+                        self.sp.dock.save_pending = None;
                         if let Some(ed) = self.editor.as_mut() {
                             ed.busy = false;
                         }
@@ -5392,6 +5395,8 @@ impl App {
                     // Solo se acepta una cola vacía si no había ya una provisional con contenido.
                     self.queue = Some(q);
                 }
+                // SpotPlayer: a song sent with Play next moves to the front once it's listed.
+                self.play_next_landed();
             }
             Resp::Saved { ids, saved } => {
                 for id in ids {
@@ -5554,6 +5559,8 @@ impl App {
             }
             Resp::PlaylistCreated(p) => {
                 let id = p.id.clone();
+                // SpotPlayer: the queue's SAVE fills its new playlist.
+                self.queue_save_created(&id, &p.name);
                 // La de «Playlist dinámica»: queda registrada y se rellena sola (sin abrirla).
                 let dynamic = self.pending_dynamic.as_ref().is_some_and(|d| d.name == p.name);
                 if let Some(d) = self.add_dialog.as_mut() {
@@ -5793,6 +5800,7 @@ impl App {
             }
             Resp::Done => {
                 if matches!(r.req, Req::AddToQueue(_)) {
+                    self.play_next_added();
                     self.status(t("Añadida a la cola"));
                     self.queue_at = Instant::now() - Duration::from_secs(60);
                 }

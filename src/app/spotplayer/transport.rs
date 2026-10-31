@@ -1,8 +1,13 @@
 //! The seek row (progress and volume, ending at the queue dock) and the full-width control bar
 //! (transport cells, what's playing, time, format chips, toggles, menu). Locked mockup 01.
 //!
-//! Seeking: the thumb and the time follow the pointer in the frame that handles it; the seek goes
-//! to the player on release (a click is a press and a release, so it seeks at once).
+//! Seeking: the thumb and the time follow the pointer in the frame that handles it. While the
+//! drag goes on, the audio follows too (live scrubbing), one seek at a time: the next goes only
+//! once the player has reported where the last one landed, to wherever the pointer is then, so
+//! seeks never queue up and the latest position wins. Release seeks to where it ends. Playing on
+//! another device, where every seek is a Web API call, it seeks on release only.
+
+use std::time::{Duration, Instant};
 
 use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 
@@ -13,6 +18,27 @@ use super::{clock, hand, regular, text, text_width};
 use crate::config::{vol_pct_to_raw, vol_raw_to_pct};
 
 const CELL: f32 = 54.0;
+/// A seek whose landing never gets reported (nothing loaded, a dropped event) stops holding up
+/// the next one after this long.
+const SEEK_LOST: Duration = Duration::from_millis(300);
+
+/// Live scrubbing: the seek in flight and the last position sent.
+#[derive(Default)]
+pub struct Scrub {
+    in_flight: Option<Instant>,
+    sent: Option<u32>,
+}
+
+impl Scrub {
+    /// The player reported a position (`Event::Position`): the seek in flight has landed.
+    pub fn landed(&mut self) {
+        self.in_flight = None;
+    }
+
+    fn ready(&self) -> bool {
+        self.in_flight.is_none_or(|t| t.elapsed() >= SEEK_LOST)
+    }
+}
 
 impl App {
     pub(in crate::app) fn sp_seek_row(&mut self, ui: &mut Ui) {
@@ -32,8 +58,23 @@ impl App {
                 let f = ((ptr.x - x0) / (x1 - x0)).clamp(0.0, 1.0);
                 self.seek_drag = Some((f * dur as f32) as u32);
             }
+            if let Some(ms) = self.seek_drag {
+                if self.player.remote.is_none() && self.sp.scrub.ready() && self.sp.scrub.sent != Some(ms) {
+                    self.sp.scrub = Scrub { in_flight: Some(Instant::now()), sent: Some(ms) };
+                    self.seek(ms);
+                }
+                if self.sp.scrub.in_flight.is_some() {
+                    // Not every landing comes with a repaint of its own: look again when a lost
+                    // one stops counting.
+                    ui.ctx().request_repaint_after(SEEK_LOST);
+                }
+            }
         } else if let Some(ms) = self.seek_drag.take() {
-            self.seek(ms);
+            // Where the drag ended, unless the last live seek already went there.
+            if self.sp.scrub.sent != Some(ms) {
+                self.seek(ms);
+            }
+            self.sp.scrub = Scrub::default();
         }
         let pos = self.seek_drag.unwrap_or_else(|| self.player.position());
         let f = if dur > 0 { (pos as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };

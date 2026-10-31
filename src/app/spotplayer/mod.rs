@@ -59,6 +59,7 @@ pub struct State {
     pub playlist: playlist::PlaylistState,
     pub artists: artists::ArtistsState,
     pub search: search::SearchState,
+    pub scrub: transport::Scrub,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,

@@ -44,6 +44,14 @@ pub fn set_search_latency(ms: u64) {
     SEARCH_LATENCY.store(ms, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How long the simulated player takes to report a seek, in ms (`fake_seek_latency`): with it,
+/// live scrubbing has a seek in flight to wait on, as with real audio.
+static SEEK_LATENCY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_seek_latency(ms: u64) {
+    SEEK_LATENCY.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// `--fake-unconnected`: the library isn't connected (see `library_connected`).
 static UNCONNECTED: OnceLock<bool> = OnceLock::new();
 
@@ -195,7 +203,9 @@ struct World {
     saved_albums: Mutex<Vec<String>>,
     /// (track id, date added), most recent first.
     liked: Mutex<Vec<(String, String)>>,
-    playlists: Vec<(Playlist, Vec<String>)>,
+    /// Playlists with their track ids. SAVE in the queue adds one (`CreatePlaylist`, then
+    /// `AddToPlaylist`), so the new playlist shows in the sidebar like a real library write.
+    playlists: Mutex<Vec<(Playlist, Vec<String>)>>,
     folders: Vec<Folder>,
     start: CNow,
     sim: Mutex<Sim>,
@@ -443,7 +453,7 @@ impl World {
             followed: Mutex::new(c.artists.iter().filter(|a| a.followed).map(|a| a.id.clone()).collect()),
             saved_albums: Mutex::new(c.saved_albums.iter().map(|s| s.album_id.clone()).chain(padded).collect()),
             liked: Mutex::new(liked),
-            playlists,
+            playlists: Mutex::new(playlists),
             folders,
             start: c.now_playing,
             sim: Mutex::new(Sim::default()),
@@ -470,8 +480,12 @@ impl World {
             .collect()
     }
 
-    fn playlist(&self, id: &str) -> Option<&(Playlist, Vec<String>)> {
-        self.playlists.iter().find(|(p, _)| p.id == id)
+    fn playlist(&self, id: &str) -> Option<(Playlist, Vec<String>)> {
+        self.playlists.lock().unwrap().iter().find(|(p, _)| p.id == id).cloned()
+    }
+
+    fn playlist_list(&self) -> Vec<Playlist> {
+        self.playlists.lock().unwrap().iter().map(|(p, _)| p.clone()).collect()
     }
 
     fn artist_albums(&self, artist: &str) -> Vec<&Album> {
@@ -576,7 +590,10 @@ impl Sim {
             self.since = Some(Instant::now());
         }
     }
+    /// Loading a context empties the queue, as Spirc's load does (`clear_next_tracks`); the app
+    /// adds back what it keeps (`queue_rebuild`).
     fn load(&mut self, context: String, list: Vec<String>, index: usize) {
+        self.queued.clear();
         self.context = context;
         self.index = index.min(list.len().saturating_sub(1));
         self.current = list.get(self.index).cloned();
@@ -613,6 +630,22 @@ impl Sim {
         self.current = self.list.get(self.index).cloned();
         self.seek(0);
     }
+    /// Moves a queued song in front of `before` or, without it, behind `after` (`Spirc::move_next`
+    /// for the songs you queued; what isn't queued stays where it is).
+    fn move_next(&mut self, uri: &str, before: Option<&str>, after: Option<&str>) {
+        let id = |u: &str| u.strip_prefix("spotify:track:").unwrap_or(u).to_string();
+        let Some(from) = self.queued.iter().position(|x| *x == id(uri)) else { return };
+        let song = self.queued.remove(from);
+        let to = match (before, after) {
+            (Some(b), _) => self.queued.iter().position(|x| *x == id(b)),
+            (None, Some(a)) => self.queued.iter().position(|x| *x == id(a)).map(|i| i + 1),
+            _ => None,
+        }
+        .unwrap_or(from)
+        .min(self.queued.len());
+        self.queued.insert(to, song);
+    }
+
     /// What comes after the current song: the queued songs, then the rest of the context.
     fn upcoming(&self) -> Vec<String> {
         self.queued.iter().chain(self.list.iter().skip(self.index + 1)).cloned().collect()
@@ -734,8 +767,24 @@ pub async fn player(mut rx: mpsc::UnboundedReceiver<Cmd>, ui: UiTx) {
                         announce(&ui, w, &s);
                     }
                     Cmd::Seek(ms) => {
+                        count_player("Seek");
                         s.seek(ms);
-                        send(Event::Position(ms));
+                        // The player reports where it landed (librespot's `Seeked`), after
+                        // `fake_seek_latency` if one is set: live scrubbing waits for this.
+                        match SEEK_LATENCY.load(std::sync::atomic::Ordering::Relaxed) {
+                            0 => send(Event::Position(ms)),
+                            wait => {
+                                let ui = ui.clone();
+                                tokio::spawn(async move {
+                                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                                    ui.send(Msg::Backend(Event::Position(ms)));
+                                });
+                            }
+                        }
+                    }
+                    Cmd::MoveNext { uri, before, after } => {
+                        count_player("MoveNext");
+                        s.move_next(&uri, before.as_deref(), after.as_deref());
                     }
                     Cmd::Volume(v) => send(Event::Volume(v)),
                     Cmd::Shuffle(on) => {
@@ -810,13 +859,13 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
             ..Default::default()
         }),
         Req::UserPlaylists(id) => Resp::UserPlaylists { user_id: id.clone(), playlists: Vec::new() },
-        Req::Playlists => Resp::Playlists { list: w.playlists.iter().map(|(p, _)| p.clone()).collect(), rootlist: false },
-        Req::PlaylistsWeb => Resp::PlaylistsWeb(w.playlists.iter().map(|(p, _)| p.clone()).collect()),
+        Req::Playlists => Resp::Playlists { list: w.playlist_list(), rootlist: false },
+        Req::PlaylistsWeb => Resp::PlaylistsWeb(w.playlist_list()),
         Req::Rootlist => Resp::Folders(w.folders.clone()),
         Req::PlaylistMeta(id) => Resp::PlaylistMeta(w.playlist(id).map(|(p, _)| p.clone()).ok_or("no such playlist")?),
         Req::PlaylistTracks(id) => {
             let (_, ids) = w.playlist(id).ok_or("no such playlist")?;
-            let tracks = tracks_of(ids);
+            let tracks = tracks_of(&ids);
             Resp::Tracks { key: id.clone(), total: tracks.len() as u32, tracks, done: true }
         }
         Req::Liked => {
@@ -948,7 +997,32 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
         Req::Genres { key } => Resp::Genres { key: key.clone(), genres: Vec::new() },
         Req::LikedGenres { .. } => Resp::LikedGenres { tracks: Vec::new(), names: Vec::new(), pending: 0 },
         Req::JamCurrent => Resp::Jam(None),
-        Req::WarmMeta(_) | Req::SaveRecentSearches(_) | Req::RemoveRecentSearches(_) | Req::AddToPlaylist { .. } | Req::RemoveFromPlaylist { .. } => Resp::Done,
+        // A new playlist goes to the top of the library, as Spotify puts it; its id is made up.
+        Req::CreatePlaylist { user_id, name, description, public, collaborative } => {
+            let mut list = w.playlists.lock().unwrap();
+            let id = format!("fakenew{:03}", list.len());
+            let p = Playlist {
+                id: id.clone(),
+                name: name.clone(),
+                uri: format!("spotify:playlist:{id}"),
+                description: Some(description.clone()).filter(|d| !d.is_empty()),
+                owner: Owner { display_name: w.user.display_name.clone(), id: Some(user_id.clone()) },
+                tracks: Some(TracksRef { total: 0 }),
+                public: Some(*public),
+                collaborative: Some(*collaborative && !public),
+                ..Default::default()
+            };
+            list.insert(0, (p.clone(), Vec::new()));
+            Resp::PlaylistCreated(p)
+        }
+        Req::AddToPlaylist { id, uris } => {
+            let mut list = w.playlists.lock().unwrap();
+            let (p, ids) = list.iter_mut().find(|(p, _)| &p.id == id).ok_or("no such playlist")?;
+            ids.extend(uris.iter().filter_map(|u| u.strip_prefix("spotify:track:")).map(str::to_string));
+            p.tracks = Some(TracksRef { total: ids.len() as u32 });
+            Resp::PlaylistChanged(id.clone())
+        }
+        Req::WarmMeta(_) | Req::SaveRecentSearches(_) | Req::RemoveRecentSearches(_) | Req::RemoveFromPlaylist { .. } => Resp::Done,
         other => return Err(format!("not in the sample catalog ({other:?})")),
     })
 }
@@ -980,7 +1054,7 @@ fn search(w: &World, q: &str) -> SearchResult {
     let tracks: Vec<Track> = songs.into_iter().map(|(.., t)| t).take(20).collect();
     let albums: Vec<Option<AlbumRef>> = w.albums.iter().filter(|a| hit(&a.name)).map(|a| Some(a.to_ref())).collect();
     let artists: Vec<Option<Artist>> = w.artists.iter().filter(|a| hit(&a.name)).cloned().map(Some).collect();
-    let playlists: Vec<Option<Playlist>> = w.playlists.iter().filter(|(p, _)| hit(&p.name)).map(|(p, _)| Some(p.clone())).collect();
+    let playlists: Vec<Option<Playlist>> = w.playlist_list().into_iter().filter(|p| hit(&p.name)).map(Some).collect();
     SearchResult {
         tracks: Some(Paging { total: tracks.len() as u32, items: tracks, next: None }),
         albums: Some(Paging { total: albums.len() as u32, items: albums, next: None }),
@@ -1000,6 +1074,40 @@ fn count(req: &Req) {
     *COUNTS.lock().unwrap().get_or_insert_with(HashMap::new).entry(kind).or_insert(0) += 1;
 }
 
+/// Player commands counted with the requests (as `player:<name>`), e.g. how many seeks a drag sent.
+fn count_player(name: &str) {
+    *COUNTS.lock().unwrap().get_or_insert_with(HashMap::new).entry(format!("player:{name}")).or_insert(0) += 1;
+}
+
 pub fn stats() -> serde_json::Value {
     serde_json::to_value(COUNTS.lock().unwrap().clone().unwrap_or_default()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Sim;
+
+    fn sim(queued: &[&str]) -> Sim {
+        Sim { queued: queued.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+    }
+
+    /// `MoveNext` reorders the songs you queued, as the queue's move buttons ask.
+    #[test]
+    fn move_next_reorders_the_queue() {
+        let mut s = sim(&["a", "b", "c"]);
+        s.move_next("spotify:track:c", Some("spotify:track:a"), None);
+        assert_eq!(s.queued, ["c", "a", "b"]);
+        s.move_next("spotify:track:c", None, Some("spotify:track:b"));
+        assert_eq!(s.queued, ["a", "b", "c"]);
+        s.move_next("spotify:track:x", Some("spotify:track:a"), None);
+        assert_eq!(s.queued, ["a", "b", "c"]);
+    }
+
+    /// Loading a context empties the queue, as Spirc's load does.
+    #[test]
+    fn load_clears_the_queue() {
+        let mut s = sim(&["a"]);
+        s.load("spotify:album:x".into(), vec!["t1".into(), "t2".into()], 0);
+        assert!(s.queued.is_empty());
+    }
 }

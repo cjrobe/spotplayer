@@ -119,7 +119,13 @@ pub mod sp {
     pub const DOCK_ALBUM: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
     pub const DOCK_BUTTON: Color32 = Color32::from_rgb(0x36, 0x36, 0x36);
     pub const DOCK_BUTTON_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xb4);
+    /// The move buttons once a song you queued is selected: the button, hovered, its arrow.
+    pub const DOCK_BUTTON_AWAKE: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
+    pub const DOCK_BUTTON_AWAKE_HOVER: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+    pub const DOCK_BUTTON_TEXT_AWAKE: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
     pub const DOCK_FIELD: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    /// A queue row's time on the selection band.
+    pub const DOCK_TIME_SELECTED: Color32 = Color32::from_rgb(0xc9, 0xd6, 0xe8);
 
     // --- Artists
     /// The artist index column, and its filter field.
