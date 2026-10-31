@@ -205,6 +205,16 @@ impl App {
                 }
                 None => err("página desconocida"),
             },
+            // SpotPlayer: scroll the artist page to `y` (logical points from its top) on the next
+            // frame, for the mockup comparisons.
+            "artist_scroll" => match n(cmd, "y") {
+                Some(y) => {
+                    self.sp.artists.scroll_to = Some(y as f32);
+                    ctx.request_repaint();
+                    ok()
+                }
+                None => err("missing y"),
+            },
             "open_tab" => match s(cmd, "page").and_then(parse_page) {
                 Some(p) => {
                     let i = self.open_tab(p);

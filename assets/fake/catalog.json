@@ -422,10 +422,7 @@
     "zaObwohMQaFJO8pB70k4kC",
     "9HT1XtyfXli4bgiNbmVKbk",
     "YRLHCqdRyrDDpEtGu6yj7x",
-    "eBnVL7yEQsgvwRLClmVgZT",
-    "VVHmczSu7tI4vscTqZos5N",
-    "AQKowwr1QTgO9sQw4Ii08o",
-    "Qdecq992cIP0NfSC0qHfqS"
+    "eBnVL7yEQsgvwRLClmVgZT"
    ],
    "key": "ember"
   },
@@ -604,7 +601,7 @@
     "KriMQgZMWftnYyrHayC9KZ"
    ],
    "year": 2020,
-   "type": "single",
+   "type": "ep",
    "label": "EP",
    "cover": "covers/sessions.png",
    "tracks": [
@@ -1909,36 +1906,6 @@
    ],
    "duration_ms": 315000,
    "track_number": 5
-  },
-  {
-   "id": "VVHmczSu7tI4vscTqZos5N",
-   "name": "Little Morning",
-   "album_id": "bOM1B8WnJYMdub6NTBTXGj",
-   "artist_ids": [
-    "KriMQgZMWftnYyrHayC9KZ"
-   ],
-   "duration_ms": 161000,
-   "track_number": 6
-  },
-  {
-   "id": "AQKowwr1QTgO9sQw4Ii08o",
-   "name": "Northern Fields",
-   "album_id": "bOM1B8WnJYMdub6NTBTXGj",
-   "artist_ids": [
-    "KriMQgZMWftnYyrHayC9KZ"
-   ],
-   "duration_ms": 234000,
-   "track_number": 7
-  },
-  {
-   "id": "Qdecq992cIP0NfSC0qHfqS",
-   "name": "Open Signal",
-   "album_id": "bOM1B8WnJYMdub6NTBTXGj",
-   "artist_ids": [
-    "KriMQgZMWftnYyrHayC9KZ"
-   ],
-   "duration_ms": 247000,
-   "track_number": 8
   },
   {
    "id": "VcxeT6OdJmguEfQnU6FgS0",

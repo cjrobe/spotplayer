@@ -233,6 +233,8 @@ fn interno(req: &Req) -> bool {
             | Req::RadioPlaylist(_)
             | Req::HomeFeed
             | Req::ArtistView(_)
+            | Req::ArtistReleases(_)
+            | Req::ReleaseRefs(_)
             | Req::User(_)
             | Req::TrackInfo(_)
             | Req::TrackPage(_)
@@ -437,6 +439,13 @@ pub enum Req {
     JamEnd(String),
     /// Vista completa de artista por los metadatos internos: biografía, relacionados, discografía por grupos.
     ArtistView(String),
+    /// SpotPlayer: an artist's releases by group (album, single and EP, compilation, appears
+    /// on), ids only, from one internal metadata request. The artist page asks for the releases'
+    /// names, covers and dates later, a batch at a time, as they come into view (`ReleaseRefs`).
+    ArtistReleases(String),
+    /// SpotPlayer: name, cover, date, type and song count of up to 20 releases, in one internal
+    /// metadata batch.
+    ReleaseRefs(Vec<String>),
     /// Podcast / audiolibro con sus episodios.
     Show(String),
     /// Un podcast por la Web API o los metadatos internos (sin pathfinder).
@@ -553,6 +562,8 @@ pub enum Resp {
     WebConnected,
     WebDisconnected,
     ArtistView { id: String, view: ArtistView },
+    ArtistReleases { id: String, groups: ReleaseGroups },
+    ReleaseRefs(Vec<AlbumRef>),
     Show { show: Show, episodes: Vec<Episode> },
     Done,
 }
@@ -2685,6 +2696,40 @@ impl Client {
         })
     }
 
+    /// SpotPlayer: the artist's releases by group, ids only (the first version of each), in the
+    /// order Spotify lists them (newest first). No album metadata: that comes in batches.
+    fn artist_releases_via_librespot(&self, id: &str) -> Result<ReleaseGroups, String> {
+        let session = self.session()?;
+        let uri = SpotifyUri::from_uri(&format!("spotify:artist:{id}")).map_err(|e| e.to_string())?;
+        let a = self
+            .block(TIMEOUT_ITEM, librespot_metadata::Artist::get(&session, &uri))
+            .map_err(|e| tr!("artista: {}", e))?;
+        let ids = |groups: &librespot_metadata::artist::AlbumGroups| -> Vec<String> {
+            groups.iter().filter_map(|g| g.first().and_then(|u| u.to_id().ok())).collect()
+        };
+        Ok(ReleaseGroups { albums: ids(&a.albums), singles: ids(&a.singles), compilations: ids(&a.compilations), appears_on: ids(&a.appears_on_albums) })
+    }
+
+    /// SpotPlayer: releases' names, covers, dates, types and song counts in one metadata batch,
+    /// in the order asked. EPs say so (`album_type` "ep"), where `album_ref_from_meta` counts
+    /// them as albums.
+    fn release_refs_via_librespot(&self, ids: &[String]) -> Result<Vec<AlbumRef>, String> {
+        let uris: Vec<SpotifyUri> = ids.iter().filter_map(|id| SpotifyUri::from_uri(&format!("spotify:album:{id}")).ok()).collect();
+        let metas = self.metadata_batch::<librespot_metadata::Album>(&uris, librespot_protocol::extension_kind::ExtensionKind::ALBUM_V4, 0)?;
+        Ok(metas
+            .into_iter()
+            .flatten()
+            .map(|a| {
+                let ep = a.album_type == librespot_metadata::album::AlbumType::EP;
+                let mut r = album_ref_from_meta(a);
+                if ep {
+                    r.album_type = Some("ep".into());
+                }
+                r
+            })
+            .collect())
+    }
+
     /// Podcast con episodios por los metadatos internos.
     fn show_via_librespot(&self, id: &str) -> Result<(Show, Vec<Episode>), String> {
         let session = self.session()?;
@@ -4794,6 +4839,8 @@ audio {:?}",
                 id: id.clone(),
                 view: self.artist_view_via_librespot(id, ui)?,
             }),
+            Req::ArtistReleases(id) => Ok(Resp::ArtistReleases { id: id.clone(), groups: self.artist_releases_via_librespot(id)? }),
+            Req::ReleaseRefs(ids) => Ok(Resp::ReleaseRefs(self.release_refs_via_librespot(ids)?)),
             Req::Show(id) if self.pf.usable(false).is_ok() => {
                 // Por pathfinder (como el reproductor web): trae la valoración, los temas y qué
                 // episodios tienen vídeo. Los primeros 50 se muestran ya; hasta 150 más después.

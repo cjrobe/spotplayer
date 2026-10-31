@@ -11,6 +11,8 @@
 //! delays every answer like a network round trip (on the API threads, never the UI's);
 //! `--fake-unconnected` opens with the library not connected: saved albums, liked songs and
 //! followed artists come back empty, and Connect waits on a browser that never answers.
+//! `--fake-releases <n>` gives the artist that's playing at launch `n` more releases you haven't
+//! saved (an artist with a long discography, for the artist page's request batching).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -62,7 +64,8 @@ pub fn init_from_args(args: &[String]) {
     if let Some(p) = flag("--fake-profile").filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())) {
         let _ = PROFILE.set(p);
     }
-    match World::load(dir.clone(), liked, albums) {
+    let releases = flag("--fake-releases").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    match World::load(dir.clone(), liked, albums, releases) {
         Ok(w) => {
             let _ = WORLD.set(w);
         }
@@ -195,7 +198,7 @@ fn image_at(path: &str, size: u32) -> Image {
 }
 
 impl World {
-    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize) -> Result<Self, String> {
+    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize, pad_releases: usize) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("catalog.json")).map_err(|e| e.to_string())?;
         let c: Catalog = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let artist_ref = |id: &str| {
@@ -302,6 +305,58 @@ impl World {
                 ..Default::default()
             });
             padded.push(id);
+        }
+        // A long discography for the artist playing at launch: unsaved albums, singles, EPs and
+        // compilations of 1-12 songs, older than the real ones, on the catalog's covers.
+        let start_artist = tracks.get(&c.now_playing.track_id).and_then(|t| t.artists.first().cloned());
+        for n in 0..if start_artist.is_some() { pad_releases } else { 0 } {
+            let model = albums[n % base].clone();
+            let artist = vec![start_artist.clone().unwrap_or_default()];
+            let id = format!("padrel{n:016}");
+            let kind = ["album", "single", "ep", "compilation"][n % 4];
+            let count = if kind == "single" { 1 + n % 3 } else { 4 + n % 9 };
+            let year = format!("{}", 2011 - (n / 4) as i32 % 60);
+            let r = AlbumRef {
+                id: Some(id.clone()),
+                name: format!("Sample Release {}", n + 1),
+                uri: Some(format!("spotify:album:{id}")),
+                images: model.images.clone(),
+                artists: artist.clone(),
+                release_date: Some(year.clone()),
+                total_tracks: Some(count as u32),
+                album_type: Some(kind.into()),
+            };
+            let items: Vec<Track> = (0..count)
+                .map(|k| {
+                    let tid = format!("rt{n:010}{k:010}");
+                    let t = Track {
+                        id: Some(tid.clone()),
+                        uri: format!("spotify:track:{tid}"),
+                        name: format!("Track {}", k + 1),
+                        duration_ms: 150_000 + ((n * 23 + k * 11) % 120) as u32 * 1000,
+                        artists: artist.clone(),
+                        album: Some(r.clone()),
+                        track_number: Some(k as u32 + 1),
+                        is_playable: Some(true),
+                        kind: Some("track".into()),
+                        ..Default::default()
+                    };
+                    tracks.insert(tid, t.clone());
+                    t
+                })
+                .collect();
+            albums.push(Album {
+                id: id.clone(),
+                name: r.name.clone(),
+                uri: format!("spotify:album:{id}"),
+                images: r.images,
+                artists: artist,
+                release_date: Some(year),
+                total_tracks: Some(count as u32),
+                album_type: Some(kind.into()),
+                tracks: Some(Paging { total: count as u32, items, next: None }),
+                ..Default::default()
+            });
         }
         let album_index = albums.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         let artists = c
@@ -413,6 +468,28 @@ impl World {
 
     fn artist_albums(&self, artist: &str) -> Vec<&Album> {
         self.albums.iter().filter(|a| a.artists.iter().any(|r| r.id.as_deref() == Some(artist))).collect()
+    }
+
+    /// The artist's releases by group, newest first, as the real metadata lists them: their own
+    /// by type, then someone else's album with one of their songs on it ("appears on").
+    fn artist_releases(&self, artist: &str) -> ReleaseGroups {
+        let by = |refs: &[ArtistRef]| refs.iter().any(|r| r.id.as_deref() == Some(artist));
+        let mut all: Vec<&Album> = self.albums.iter().filter(|a| !a.id.starts_with("padalb")).collect();
+        all.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+        let mut g = ReleaseGroups::default();
+        for a in all {
+            let id = a.id.clone();
+            if by(&a.artists) {
+                match a.album_type.as_deref() {
+                    Some("single") | Some("ep") => g.singles.push(id),
+                    Some("compilation") => g.compilations.push(id),
+                    _ => g.albums.push(id),
+                }
+            } else if a.tracks.iter().flat_map(|p| &p.items).any(|t| by(&t.artists)) {
+                g.appears_on.push(id);
+            }
+        }
+        g
     }
 
     /// The artist's songs: liked first (most recent first), then the rest of their albums.
@@ -764,7 +841,7 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
             own.sort_by(|a, b| b.release_date.cmp(&a.release_date));
             for a in own {
                 match a.album_type.as_deref() {
-                    Some("single") => view.singles.push(a.to_ref()),
+                    Some("single") | Some("ep") => view.singles.push(a.to_ref()),
                     Some("compilation") => view.compilations.push(a.to_ref()),
                     _ => view.albums.push(a.to_ref()),
                 }
@@ -784,6 +861,8 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
             ui.send(Msg::Api(crate::api::ApiResult { req: Req::ArtistTop(id.clone()), result: Ok(Resp::ArtistTop(top)) }));
             Resp::ArtistView { id: id.clone(), view }
         }
+        Req::ArtistReleases(id) => Resp::ArtistReleases { id: id.clone(), groups: w.artist_releases(id) },
+        Req::ReleaseRefs(ids) => Resp::ReleaseRefs(ids.iter().filter_map(|id| w.album(id)).map(Album::to_ref).collect()),
         Req::TrackInfo(id) => Resp::TrackInfo(w.track(id).ok_or("no such track")?),
         Req::Search(q) => Resp::Search(search(w, q)),
         Req::PlayerState => {

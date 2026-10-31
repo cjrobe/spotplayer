@@ -5,11 +5,13 @@
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
 //! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
-//! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`). Pages
+//! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
+//! and an artist's page (`artists.rs`). Pages
 //! without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
 //! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
 mod albums;
+mod artists;
 mod connect;
 mod dock;
 pub mod icons;
@@ -51,6 +53,7 @@ pub struct State {
     pub dock: dock::DockState,
     pub albums: albums::AlbumsState,
     pub playlist: playlist::PlaylistState,
+    pub artists: artists::ArtistsState,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,
@@ -60,6 +63,32 @@ impl State {
     /// The Albums view's batch answered (or failed): the next one can go.
     pub fn albums_batch_done(&mut self) {
         self.albums.batch_at = None;
+    }
+
+    /// Answers for the artist page's own requests: which batch is no longer in flight, what a
+    /// failed one may ask again, and where the discography and the releases' facts go.
+    pub fn on_api(&mut self, req: &crate::api::Req, result: &Result<crate::api::Resp, String>) {
+        use crate::api::{Req, Resp};
+        match (req, result) {
+            (Req::ReleaseRefs(ids), r) => {
+                if let Ok(Resp::ReleaseRefs(list)) = r {
+                    for a in list {
+                        if let Some(id) = a.id.clone() {
+                            self.artists.refs.insert(id, a.clone());
+                        }
+                    }
+                }
+                self.artists.refs_done(ids, r.is_ok());
+            }
+            (Req::ArtistThumbs(ids), _) => self.artists.thumbs_done(ids),
+            (Req::ArtistReleases(_), Ok(Resp::ArtistReleases { id, groups })) => {
+                self.artists.discography.insert(id.clone(), groups.clone());
+            }
+            (Req::ArtistReleases(id), Err(_)) => {
+                self.artists.discography_failed.insert(id.clone());
+            }
+            _ => {}
+        }
     }
 }
 
@@ -162,6 +191,8 @@ impl App {
                     self.sp_albums(ui, rect);
                 } else if matches!(self.page(), Page::Playlist(_) | Page::Liked) && self.signed_in() {
                     self.sp_playlist(ui, rect);
+                } else if matches!(self.page(), Page::Artists | Page::Artist(_)) && self.signed_in() {
+                    self.sp_artists(ui, rect);
                 } else {
                     self.legacy_page(ui);
                 }
@@ -252,7 +283,7 @@ impl App {
             Page::Library => "Library".into(),
             Page::Liked => "Liked Songs".into(),
             Page::Albums => "Albums".into(),
-            Page::Artists => "Artists".into(),
+            Page::Artists => self.sp.artists.current.as_deref().and_then(|id| self.sp_artist_name(id)).unwrap_or_else(|| "Artists".into()),
             Page::Shows => "Podcasts".into(),
             Page::Audiobooks => "Audiobooks".into(),
             Page::Folders => "Folders".into(),
@@ -262,7 +293,7 @@ impl App {
             Page::Settings => "Settings".into(),
             Page::Playlist(id) => self.playlists.iter().find(|p| &p.id == id).map(|p| p.name.clone()).unwrap_or_else(|| "Playlist".into()),
             Page::Album(id) => self.albums.get(id).map(|a| a.name.clone()).unwrap_or_else(|| "Album".into()),
-            Page::Artist(id) => self.artists.get(id).and_then(|a| a.artist.as_ref()).map(|a| a.name.clone()).unwrap_or_else(|| "Artist".into()),
+            Page::Artist(id) => self.sp_artist_name(id).unwrap_or_else(|| "Artist".into()),
             Page::Track(_) => self.player.now.as_ref().map(|n| n.name.clone()).unwrap_or_else(|| "Song".into()),
             Page::Show(id) | Page::Episode(id) => self.shows.get(id).map(|s| s.0.name.clone()).unwrap_or_else(|| "Podcast".into()),
             Page::Browse(_) => "Browse".into(),
@@ -410,7 +441,8 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             label_row(ui, "LIBRARY", 40.0, None);
             for (name, count, icon, page) in rows {
-                let on = current == page;
+                // An artist's page belongs to Artists: the index stays beside it.
+                let on = current == page || (page == Page::Artists && matches!(current, Page::Artist(_)));
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
                 let p = ui.painter();
                 if on {

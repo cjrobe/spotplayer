@@ -4466,6 +4466,11 @@ impl App {
     }
 
     fn on_api(&mut self, r: ApiResult) {
+        // SpotPlayer: the artist page's batches and discographies (see `spotplayer/artists.rs`).
+        self.sp.on_api(&r.req, &r.result);
+        if let Ok(Resp::AlbumSaved { id, saved: true }) = &r.result {
+            self.sp_release_saved(id);
+        }
         // SpotPlayer: el lote de la vista de álbumes deja de estar en vuelo; si falló, sus álbumes
         // se pueden volver a pedir.
         if let Req::Albums(ids) = &r.req {
@@ -5754,6 +5759,8 @@ impl App {
             Resp::ArtistView { id, view } => {
                 self.artist_views.insert(id, view);
             }
+            // SpotPlayer's artist page: stored by `sp.on_api` above.
+            Resp::ArtistReleases { .. } | Resp::ReleaseRefs(_) => {}
             Resp::Show { show, episodes } => {
                 self.page_errors.remove(&format!("show:{}", show.id));
                 self.shows.insert(show.id.clone(), (show, episodes));

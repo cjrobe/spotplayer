@@ -21,6 +21,8 @@ pub enum Icon {
     Menu,
     Volume,
     ChevronDown,
+    /// Show less, under a list Show all opened.
+    ChevronUp,
     ChevronRight,
     Back,
     Forward,
@@ -119,6 +121,7 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(7.5, -5.5), (7.5, 5.5)], 1.6);
         }
         Icon::ChevronDown => line(&[(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)], 1.4),
+        Icon::ChevronUp => line(&[(-4.0, 2.0), (0.0, -2.0), (4.0, 2.0)], 1.4),
         Icon::ChevronRight => line(&[(-2.0, -4.0), (2.0, 0.0), (-2.0, 4.0)], 1.4),
         Icon::Back => line(&[(3.0, -7.0), (-4.0, 0.0), (3.0, 7.0)], 1.8),
         Icon::Forward => line(&[(-3.0, -7.0), (4.0, 0.0), (-3.0, 7.0)], 1.8),

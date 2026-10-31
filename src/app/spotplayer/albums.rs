@@ -68,11 +68,29 @@ const TOOLBAR: f32 = 52.0;
 const HEADER: f32 = 28.0;
 const LIST_ROW: f32 = 44.0;
 
-/// A band's height for `n` songs: the song rows, or the cover and its three lines, whichever is
-/// taller, plus the gap to the next band (mockup 01).
-fn band_height(n: usize) -> f32 {
-    (n as f32 * ROW + 28.0).max(18.0 + COVER + 80.0) + 14.0
+/// A band's height for `n` songs beside a `cover`-sized sleeve: the song rows, or the cover and
+/// its three lines, whichever is taller, plus the gap to the next band (mockups 01 and 04).
+pub(super) fn band_height(n: usize, cover: f32) -> f32 {
+    (n as f32 * ROW + 28.0).max(18.0 + cover + 80.0) + 14.0
 }
+
+/// Whose selection a band's songs belong to: the Albums page's or the artist page's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BandOwner {
+    Albums,
+    Artist,
+}
+
+/// How a band looks: the sleeve's size, and whether the facts under it name the artist (the
+/// artist page leaves the name off: it's the page's).
+#[derive(Clone, Copy)]
+pub(super) struct BandStyle {
+    pub cover: f32,
+    pub show_artist: bool,
+    pub owner: BandOwner,
+}
+
+const ALBUMS_BAND: BandStyle = BandStyle { cover: COVER, show_artist: true, owner: BandOwner::Albums };
 
 impl App {
     pub(in crate::app) fn sp_albums(&mut self, ui: &mut Ui, rect: Rect) {
@@ -211,7 +229,7 @@ impl App {
 
         let order = self.sp.albums.order.clone();
         let counts: Vec<usize> = order.iter().map(|&i| self.sp_album_song_count(&self.saved_albums[i])).collect();
-        let total: f32 = counts.iter().map(|&n| band_height(n)).sum();
+        let total: f32 = counts.iter().map(|&n| band_height(n, COVER)).sum();
         let list = Rect::from_min_max(pos2(body.min.x, hy + HEADER), body.max);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
         child.set_clip_rect(list);
@@ -222,7 +240,7 @@ impl App {
             let mut missing: Vec<(f32, String)> = Vec::new();
             let mut y = 0.0;
             for (k, &i) in order.iter().enumerate() {
-                let h = band_height(counts[k]);
+                let h = band_height(counts[k], COVER);
                 let band = Rect::from_min_size(pos2(0.0, y), vec2(1.0, h));
                 if band.max.y >= near.min.y && band.min.y <= near.max.y {
                     let id = &self.saved_albums[i].id;
@@ -234,7 +252,7 @@ impl App {
                     if band.max.y >= vp.min.y && band.min.y <= vp.max.y {
                         let album = self.saved_albums[i].clone();
                         let at = pos2(origin.x, origin.y + y);
-                        self.sp_album_band(ui, &album, at, left - body.min.x, lx - body.min.x, right - body.min.x, k + 1 < order.len());
+                        self.sp_album_band(ui, &album, at, (left - body.min.x, lx - body.min.x, right - body.min.x), k + 1 < order.len(), ALBUMS_BAND);
                     }
                 }
                 y += h;
@@ -250,7 +268,7 @@ impl App {
     /// Sends the nearest missing albums as one batch, if no batch is in flight. One at a time: when
     /// you scroll fast, the next batch asks for what's near the view *then*, so albums you only
     /// passed are never asked for.
-    fn sp_request_albums(&mut self, mut missing: Vec<(f32, String)>) {
+    pub(super) fn sp_request_albums(&mut self, mut missing: Vec<(f32, String)>) {
         if self.sp.albums.batch_at.is_some_and(|t| t.elapsed() < BATCH_STALE) || missing.is_empty() {
             return;
         }
@@ -271,7 +289,7 @@ impl App {
         self.sp.albums.batch_at = Some(std::time::Instant::now());
     }
 
-    fn sp_album_song_count(&self, a: &Album) -> usize {
+    pub(super) fn sp_album_song_count(&self, a: &Album) -> usize {
         self.albums
             .get(&a.id)
             .and_then(|full| full.tracks.as_ref().map(|t| t.items.len()))
@@ -279,16 +297,17 @@ impl App {
             .unwrap_or(10)
     }
 
-    /// One album: cover and facts at the left, its songs to the right. `left`, `lx` and `right`
-    /// are offsets from the list's left edge.
-    #[allow(clippy::too_many_arguments)]
-    fn sp_album_band(&mut self, ui: &mut Ui, album: &Album, at: egui::Pos2, left: f32, lx: f32, right: f32, separator: bool) {
+    /// One album: cover and facts at the left, its songs to the right. `cols` holds the left edge,
+    /// the songs' left edge and the right edge, as offsets from `at.x`.
+    pub(super) fn sp_album_band(&mut self, ui: &mut Ui, album: &Album, at: egui::Pos2, cols: (f32, f32, f32), separator: bool, style: BandStyle) {
+        let (left, lx, right) = cols;
+        let cover_size = style.cover;
         let p = ui.painter().clone();
         let full = self.albums.get(&album.id).cloned();
         let tracks: Vec<Track> = full.as_ref().and_then(|a| a.tracks.as_ref()).map(|t| t.items.clone()).unwrap_or_default();
         let n = tracks.len().max(album.total_tracks.unwrap_or(0) as usize);
         let x = at.x;
-        let cov = Rect::from_min_size(pos2(x + left, at.y + 18.0), vec2(COVER, COVER));
+        let cov = Rect::from_min_size(pos2(x + left, at.y + 18.0), vec2(cover_size, cover_size));
         self.cover_in(ui, album.cover(640), cov, 0);
         let cresp = ui.interact(cov, Id::new(("sp_album_cover", &album.id)), Sense::click());
         hand(&cresp);
@@ -298,18 +317,28 @@ impl App {
 
         // The album's facts under the cover.
         let mut my = cov.max.y + 24.0;
-        text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, COVER);
-        my += 19.0;
-        text(&p, x + left, my, &album.artists_str(), regular(13.0), sp::TEXT_SECONDARY, COVER + 20.0);
+        text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
         my += 19.0;
         let minutes: u32 = tracks.iter().map(|t| t.duration_ms).sum::<u32>() / 60_000;
-        let facts = match (album.year(), tracks.is_empty()) {
-            ("", true) => format!("{n} songs"),
-            ("", false) => format!("{n} songs, {minutes} min"),
-            (y, true) => format!("{y}  ·  {n} songs"),
-            (y, false) => format!("{y}  ·  {n} songs, {minutes} min"),
-        };
-        text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, COVER + 20.0);
+        if style.show_artist {
+            text(&p, x + left, my, &album.artists_str(), regular(13.0), sp::TEXT_SECONDARY, cover_size + 20.0);
+            my += 19.0;
+            let facts = match (album.year(), tracks.is_empty()) {
+                ("", true) => format!("{n} songs"),
+                ("", false) => format!("{n} songs, {minutes} min"),
+                (y, true) => format!("{y}  ·  {n} songs"),
+                (y, false) => format!("{y}  ·  {n} songs, {minutes} min"),
+            };
+            text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+        } else {
+            // On the artist page: the year, then the songs, on lines of their own (mockup 04).
+            if !album.year().is_empty() {
+                text(&p, x + left, my, album.year(), regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+                my += 19.0;
+            }
+            let facts = if tracks.is_empty() { format!("{n} songs") } else { format!("{n} songs, {minutes} min") };
+            text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+        }
 
         // Songs.
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
@@ -321,7 +350,7 @@ impl App {
             let row = Rect::from_min_max(pos2(x + lx, ty), pos2(x + right, ty + ROW));
             let resp = ui.interact(row, Id::new(("sp_album_row", &album.id, i)), Sense::click());
             let playing = now_uri.as_deref() == Some(t.uri.as_str());
-            let selected = self.sp.albums.selected.as_ref().is_some_and(|(id, k)| *id == album.id && *k == i);
+            let selected = self.sp_band_selected(style.owner, &album.id, i);
             if selected {
                 p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
             }
@@ -347,7 +376,7 @@ impl App {
             text_end(&p, col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), time_c);
             if resp.clicked() || resp.double_clicked() {
                 self.sp.focus = Focus::Page;
-                self.sp.albums.selected = Some((album.id.clone(), i));
+                self.sp_band_select(style.owner, &album.id, i);
             }
             if resp.double_clicked() {
                 self.play(PlayTarget::Context { uri: album.uri.clone(), track_uri: Some(t.uri.clone()), index: Some(i as u32), shuffle: self.player.shuffle });
@@ -362,8 +391,22 @@ impl App {
             }
         }
         if separator {
-            let h = band_height(n);
+            let h = band_height(n, cover_size);
             p.rect_filled(Rect::from_min_max(pos2(x + left, at.y + h - 9.0), pos2(x + right, at.y + h - 8.0)), CornerRadius::ZERO, sp::LINE);
+        }
+    }
+
+    fn sp_band_selected(&self, owner: BandOwner, album: &str, i: usize) -> bool {
+        match owner {
+            BandOwner::Albums => self.sp.albums.selected.as_ref().is_some_and(|(id, k)| id == album && *k == i),
+            BandOwner::Artist => self.sp.artists.band_selected(album, i),
+        }
+    }
+
+    fn sp_band_select(&mut self, owner: BandOwner, album: &str, i: usize) {
+        match owner {
+            BandOwner::Albums => self.sp.albums.selected = Some((album.to_string(), i)),
+            BandOwner::Artist => self.sp.artists.select_band(album, i),
         }
     }
 

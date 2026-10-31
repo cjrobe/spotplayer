@@ -120,6 +120,23 @@ pub mod sp {
     pub const DOCK_BUTTON: Color32 = Color32::from_rgb(0x36, 0x36, 0x36);
     pub const DOCK_BUTTON_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xb4);
     pub const DOCK_FIELD: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+
+    // --- Artists
+    /// The artist index column, and its filter field.
+    pub const SURFACE_INDEX: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+    pub const INDEX_FIELD: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    /// The type pills over Other releases: off and on, their labels and counts.
+    pub const PILL: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    pub const PILL_ON: Color32 = Color32::from_rgb(0x3d, 0x3d, 0x3d);
+    pub const PILL_TEXT: Color32 = Color32::from_rgb(0xbd, 0xbd, 0xbd);
+    pub const PILL_TEXT_ON: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+    /// Behind a release opened in place, its header and its songs.
+    pub const RELEASE_OPEN: Color32 = Color32::from_rgb(0x21, 0x21, 0x21);
+    /// The + that saves a release: its ring and its cross.
+    pub const SAVE_RING: Color32 = Color32::from_rgb(0x6f, 0x6f, 0x6f);
+    pub const SAVE_PLUS: Color32 = Color32::from_rgb(0xbd, 0xbd, 0xbd);
+    /// Icons (chevron, +) on the selection band.
+    pub const SELECTION_ICON: Color32 = Color32::from_rgb(0xc9, 0xd6, 0xe8);
 }
 
 #[derive(Clone, Copy)]

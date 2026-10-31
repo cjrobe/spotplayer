@@ -573,6 +573,16 @@ impl Audiobook {
     }
 }
 
+/// SpotPlayer: an artist's releases by group, ids only, each group newest first as Spotify
+/// lists it. Singles and EPs share a group, as they do in Spotify's metadata.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReleaseGroups {
+    pub albums: Vec<String>,
+    pub singles: Vec<String>,
+    pub compilations: Vec<String>,
+    pub appears_on: Vec<String>,
+}
+
 /// Vista completa de un artista por los metadatos internos.
 #[derive(Clone, Debug, Default)]
 pub struct ArtistView {
