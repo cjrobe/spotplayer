@@ -16,8 +16,8 @@ pub struct Media {
 impl Media {
     pub fn new(hwnd: Option<*mut c_void>, ui: UiTx) -> Self {
         let config = PlatformConfig {
-            display_name: "Nanofy",
-            dbus_name: "nanofy",
+            display_name: "SpotPlayer",
+            dbus_name: "spotplayer",
             hwnd,
         };
         let controls = match MediaControls::new(config) {

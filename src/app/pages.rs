@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use egui::{pos2, vec2, Align, Button, Color32, CornerRadius, Label, Layout, Rect, RichText, Sense};
 
 use super::icons::{self, Icon};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{child_in, galley_truncated, text_on_baseline, uri_to_link, CardInfo, CardKind, RowOpts, Source, HEADER_H, TABLE_HEAD_H, TABLE_ROW_H};
 use super::{fmt_thousands, strip_html, Action, App, Auth, FolderDialog, Page, PlayTarget};
 use crate::api::Req;
@@ -75,12 +75,12 @@ impl App {
         let p = theme::palette(ui.ctx());
         ui.add_space(60.0);
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new("Nanofy").font(theme::bold(44.0)).color(GREEN));
+            ui.label(RichText::new("SpotPlayer").font(theme::bold(44.0)).color(ACCENT));
             ui.label(RichText::new(t("Spotify nativo, en unos pocos MB.")).font(theme::regular(18.0)).color(p.weak));
             ui.add_space(22.0);
             let logging = matches!(self.auth, Auth::LoggingIn);
             let b = Button::new(RichText::new(t("Iniciar sesión con Spotify")).font(theme::regular(15.0)).color(Color32::BLACK).strong())
-                .fill(GREEN)
+                .fill(ACCENT)
                 .corner_radius(CornerRadius::same(20));
             if ui.add_enabled(!logging, b).clicked() {
                 self.login();
@@ -341,9 +341,9 @@ impl App {
             let dot = pos2(cx + 10.5, base - 5.5);
             painter.circle_filled(dot, 3.0, ink.dim);
             let x0 = dot.x + 9.5;
-            super::widgets::paint_bolt(&painter, pos2(x0 + 5.0, base - 6.0), 15.0, theme::GREEN);
-            let g = painter.layout_no_wrap(text.to_string(), theme::bold(META_FONT), theme::GREEN);
-            let r = text_on_baseline(&painter, pos2(x0 + 14.0, base), g, theme::GREEN);
+            super::widgets::paint_bolt(&painter, pos2(x0 + 5.0, base - 6.0), 15.0, theme::ACCENT);
+            let g = painter.layout_no_wrap(text.to_string(), theme::bold(META_FONT), theme::ACCENT);
+            let r = text_on_baseline(&painter, pos2(x0 + 14.0, base), g, theme::ACCENT);
             ui.interact(r.union(Rect::from_min_max(pos2(x0, r.min.y), r.min)), ui.id().with("header_badge"), Sense::hover()).on_hover_text(explain);
         }
     }
@@ -837,7 +837,7 @@ impl App {
                 let tr = ui.interact(Rect::from_min_max(pos2(l + 8.0, fy - 52.0), pos2(r - 8.0, fy - 6.0)), egui::Id::new("home_customize_recs"), Sense::click());
                 painter.rect_filled(track, CornerRadius::same(12), if dark { Color32::from_gray(17) } else { p.hover });
                 let knob_x = if on { l + 388.5 } else { l + 364.0 };
-                painter.circle_filled(pos2(knob_x, fy - 28.5), 10.0, if on { GREEN } else { Color32::from_gray(150) });
+                painter.circle_filled(pos2(knob_x, fy - 28.5), 10.0, if on { ACCENT } else { Color32::from_gray(150) });
                 if tr.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
@@ -1006,8 +1006,8 @@ impl App {
         match shape {
             CardKind::Artist => self.cover_in(ui, cover, cover_rect, (HOME_CARD / 2.0) as u8),
             CardKind::Liked => {
-                ui.painter().rect_filled(cover_rect, CornerRadius::same(6), theme::GREEN_DARK);
-                icons::paint(ui.painter(), cover_rect.shrink(HOME_CARD * 0.3), GREEN, Icon::HeartFilled);
+                ui.painter().rect_filled(cover_rect, CornerRadius::same(6), theme::ACCENT_DIM);
+                icons::paint(ui.painter(), cover_rect.shrink(HOME_CARD * 0.3), ACCENT, Icon::HeartFilled);
             }
             _ => self.cover_in(ui, cover, cover_rect, 6),
         }
@@ -1253,8 +1253,8 @@ impl App {
         let img = Rect::from_min_size(pos2(rect.min.x + 8.0, rect.min.y + 8.0), vec2(40.0, 40.0));
         match kind {
             CardKind::Liked => {
-                ui.painter().rect_filled(img, CornerRadius::same(6), theme::GREEN_DARK);
-                icons::paint(ui.painter(), img.shrink(10.0), GREEN, Icon::HeartFilled);
+                ui.painter().rect_filled(img, CornerRadius::same(6), theme::ACCENT_DIM);
+                icons::paint(ui.painter(), img.shrink(10.0), ACCENT, Icon::HeartFilled);
             }
             CardKind::Artist => self.cover_in(ui, cover, img, 20),
             _ => self.cover_in(ui, cover, img, 6),
@@ -1575,7 +1575,7 @@ impl App {
                     ui.label(RichText::new(t("Todos los episodios")).font(theme::bold(18.0)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        let color = if app.album_search_open { GREEN } else { p.weak };
+                        let color = if app.album_search_open { ACCENT } else { p.weak };
                         if icons::button(ui, Icon::Search, 30.0, color).on_hover_text(t("Buscar episodio")).clicked() {
                             app.album_search_open = !app.album_search_open;
                             app.album_search_focus = app.album_search_open;
@@ -1706,11 +1706,11 @@ impl App {
         c.add_space(4.0);
         c.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if icons::round_button(ui, Icon::Play, 34.0, GREEN, Color32::BLACK).on_hover_text(t("Reproducir")).clicked() {
+            if icons::round_button(ui, Icon::Play, 34.0, ACCENT, theme::ON_ACCENT).on_hover_text(t("Reproducir")).clicked() {
                 self.actions.push(Action::Play(PlayTarget::Tracks { uris: uris.to_vec(), index: Some(i as u32), shuffle: false, context: None }));
             }
             let saved = self.saved_episodes.contains(&e.id);
-            let (icon, color, tip) = if saved { (Icon::BookmarkFilled, GREEN, t("Quitar de tus episodios")) } else { (Icon::Bookmark, p.weak, t("Guardar en tus episodios")) };
+            let (icon, color, tip) = if saved { (Icon::BookmarkFilled, ACCENT, t("Quitar de tus episodios")) } else { (Icon::Bookmark, p.weak, t("Guardar en tus episodios")) };
             if icons::button(ui, icon, 30.0, color).on_hover_text(tip).clicked() {
                 self.actions.push(Action::SaveEpisode(e.id.clone(), !saved));
             }
@@ -1720,7 +1720,7 @@ impl App {
             let dl = self.downloaded.contains(&e.id);
             let busy = self.downloading.contains(&e.id);
             let (icon, color, tip) = if dl {
-                (Icon::Download, GREEN, t("Descargado (en la caché de audio)"))
+                (Icon::Download, ACCENT, t("Descargado (en la caché de audio)"))
             } else if busy {
                 (Icon::Hourglass, p.weak, t("Descargando…"))
             } else {
@@ -2151,7 +2151,7 @@ impl App {
                         } else {
                             // De otra persona, mix o radio: como un álbum, guardarla en tu biblioteca.
                             let (icon, color, tip) = if in_library {
-                                (Icon::CheckCircle, GREEN, t("Quitar de tu biblioteca"))
+                                (Icon::CheckCircle, ACCENT, t("Quitar de tu biblioteca"))
                             } else {
                                 (Icon::PlusCircle, ink.dim, t("Guardar en tu biblioteca"))
                             };
@@ -2316,7 +2316,7 @@ impl App {
                     |app, ui, at| {
                         let ink = theme::ink(&theme::palette(ui.ctx()));
                         let (icon, color, tip) = if saved {
-                            (Icon::CheckCircle, GREEN, t("Quitar de tu biblioteca"))
+                            (Icon::CheckCircle, ACCENT, t("Quitar de tu biblioteca"))
                         } else {
                             (Icon::PlusCircle, ink.dim, t("Guardar en tu biblioteca"))
                         };
@@ -2435,7 +2435,7 @@ impl App {
     fn web_api_banner(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         egui::Frame::new()
-            .fill(GREEN.gamma_multiply(0.12))
+            .fill(ACCENT.gamma_multiply(0.12))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(12)
             .show(ui, |ui| {

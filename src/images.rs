@@ -537,7 +537,12 @@ fn load(agent: &ureq::Agent, dir: &Path, url: &str, size: Size, stale: impl Fn()
     let file = dir.join(cache_name(url));
     // Lo que está en disco se decodifica siempre, aunque ya no se vea: es barato y así está
     // lista si se vuelve atrás.
-    let cached = match std::fs::read(&file) {
+    // `--fake`: las portadas del catálogo de muestra salen de su carpeta, no de la red.
+    let read = match crate::fake::image(url) {
+        Some(b) => Ok(b),
+        None => std::fs::read(&file),
+    };
+    let cached = match read {
         Ok(b) if !b.is_empty() => match image::load_from_memory(&b) {
             Ok(img) => Some(img),
             Err(_) => {

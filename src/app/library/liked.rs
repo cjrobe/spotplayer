@@ -151,7 +151,7 @@ fn fm_row(ui: &mut egui::Ui, id: egui::Id, rect: Rect, cy: f32, item: &FmItem, c
     let color = if item.dim {
         if p.dark { Color32::from_gray(110) } else { p.faint }
     } else if item.green {
-        theme::GREEN
+        theme::ACCENT
     } else if p.dark {
         Color32::from_gray(FM_TEXT)
     } else {
@@ -807,7 +807,7 @@ impl App {
                     painter.rect_filled(cover, CornerRadius::same(6), Color32::from_white_alpha(14));
                 }
                 let is_now = now_uri.as_deref() == Some(track.uri.as_str());
-                let title_color = if is_now { theme::GREEN } else if hovered { st.title_hover } else { st.title };
+                let title_color = if is_now { theme::ACCENT } else if hovered { st.title_hover } else { st.title };
                 let base = t + GRID_TITLE_BASE;
                 let g = galley_truncated(&painter, &track.name, theme::semibold(TITLE_FONT), title_color, CARD);
                 let ink = ink_left(&g);

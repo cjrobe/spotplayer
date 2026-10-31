@@ -235,6 +235,8 @@ impl<A: UiApp> Shell<A> {
         // La ventana se crea oculta: crearla visible cuesta ~18 ms más (DWM la presenta vacía).
         // Se pinta el primer fotograma y entonces se muestra ya con contenido.
         attrs = attrs.with_visible(false);
+        // SpotPlayer dibuja su propia barra de título (botones, arrastrar, redimensionar).
+        attrs = attrs.with_decorations(false);
         let window = Arc::new(el.create_window(attrs).expect("no se pudo crear la ventana"));
         crate::tmark("ventana win32");
 
@@ -312,7 +314,8 @@ impl<A: UiApp> Shell<A> {
             .unwrap_or(144)
             .clamp(30, 480);
         let anim_until = self.ctx.data(|d| d.get_temp::<f64>(egui::Id::new(ANIM_UNTIL_KEY))).unwrap_or(0.0);
-        if self.last_input.elapsed() < INTERACTIVE_WINDOW {
+        // Las órdenes del modo de control cuentan como interacción (son clics y teclas simulados).
+        if self.last_input.elapsed() < INTERACTIVE_WINDOW || crate::perf::control_recent(INTERACTIVE_WINDOW) {
             cap
         } else if anim_until > self.start.elapsed().as_secs_f64() {
             SMOOTH_FPS.min(cap)
@@ -360,6 +363,8 @@ impl<A: UiApp> Shell<A> {
         let mut raw_input = state.take_egui_input(&window);
         raw_input.time = Some(self.start.elapsed().as_secs_f64());
         raw_input.viewports = std::iter::once((ViewportId::ROOT, self.info.clone())).collect();
+        // Ratón simulado del modo de control (rueda, clics): junto a los eventos de la ventana.
+        raw_input.events.extend(crate::perf::take_input());
 
         let mut full = self.ctx.run_ui(raw_input, |ui| app.ui(ui));
         let t_ui = t0.elapsed().as_secs_f32() * 1000.0;
@@ -437,6 +442,10 @@ impl<A: UiApp> Shell<A> {
                         clear,
                     );
                     t_raster = t0.elapsed().as_secs_f32() * 1000.0;
+                    // Captura pedida por el modo de control: este fotograma, tal cual se pintó.
+                    if let Some(path) = crate::perf::take_shot() {
+                        crate::perf::save_shot(path, buffer.to_vec(), size.width, size.height);
+                    }
                     let _ = buffer.present();
                 }
             }
@@ -461,6 +470,7 @@ impl<A: UiApp> Shell<A> {
                 .collect();
             log::debug!("[t] fotograma {} ({frame_ms:.1} ms, repaint_delay siguiente {:?}, causas {:?})", self.frames, repaint_delay_dbg, causes);
         }
+        crate::perf::frame_done([frame_ms, t_ui, t_tess - t_ui, t_raster - t_tess, frame_ms - t_raster]);
         self.ctx.data_mut(|d| {
             d.insert_temp(egui::Id::new(FRAME_MS_KEY), frame_ms);
             d.insert_temp(egui::Id::new(FRAME_PHASES_KEY), [t_ui, t_tess - t_ui, t_raster - t_tess, frame_ms - t_raster]);

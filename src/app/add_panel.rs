@@ -13,7 +13,7 @@ use super::icons::{self, Icon};
 use super::library::{paint_mask, px};
 use super::library_masks as lm;
 use super::menu_masks as mm;
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{galley_truncated, text_on_baseline};
 use super::{Action, App, Playlist};
 use crate::api::Req;
@@ -247,7 +247,7 @@ impl App {
                             if name.trim().is_empty() {
                                 plus(ui.painter(), pos2(x0 + ICON_X, c), ink.icon);
                             } else {
-                                icons::paint(ui.painter(), Rect::from_center_size(pos2(x0 + ICON_X, c), vec2(16.0, 16.0)), GREEN, Icon::Check);
+                                icons::paint(ui.painter(), Rect::from_center_size(pos2(x0 + ICON_X, c), vec2(16.0, 16.0)), ACCENT, Icon::Check);
                             }
                             if name.is_empty() {
                                 let g = ui.painter().layout_no_wrap(t("Nombre de la playlist").into(), theme::semilight(ROW_FONT), ink.hint);
@@ -334,8 +334,8 @@ impl App {
                                 let sel = d.selected.contains(id);
                                 let cc = pos2(x0 + CIRCLE_X, base - 6.6);
                                 if sel {
-                                    ui.painter().circle_filled(cc, 11.15, GREEN);
-                                    icons::paint(ui.painter(), Rect::from_center_size(cc, vec2(12.0, 12.0)), Color32::BLACK, Icon::Check);
+                                    ui.painter().circle_filled(cc, 11.15, ACCENT);
+                                    icons::paint(ui.painter(), Rect::from_center_size(cc, vec2(12.0, 12.0)), theme::ON_ACCENT, Icon::Check);
                                 } else {
                                     let col = if r.hovered() { ink.text } else { ink.icon };
                                     ui.painter().circle_stroke(cc, 10.4, Stroke::new(1.5, col));
@@ -371,7 +371,7 @@ impl App {
                 if dr.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-                let green = if dr.hovered() { GREEN.lerp_to_gamma(Color32::WHITE, 0.12) } else { GREEN };
+                let green = if dr.hovered() { theme::hover_lift(ACCENT) } else { ACCENT };
                 painter.rect_filled(db, CornerRadius::same(7), green);
                 let n = d.selected.len();
                 let label = if n > 1 { tr!("Listo ({})", n) } else { t("Listo").to_string() };

@@ -11,7 +11,9 @@ mod bus;
 mod cache;
 mod config;
 mod control;
+mod fake;
 mod fonts;
+mod perf;
 mod genius;
 mod genres_deezer;
 mod video;
@@ -108,9 +110,9 @@ mod thread_join_tests;
 #[path = "../vendor/librespot-connect/src/retry.rs"]
 mod retry_tests;
 
-/// Copia del registro en `<state_dir>/nanofy.log`, además de la salida de error habitual. La
+/// Copia del registro en `<state_dir>/spotplayer.log`, además de la salida de error habitual. La
 /// versión publicada corre sin consola: sin esto no queda rastro de los fallos que solo aparecen
-/// tras horas de uso. Al arrancar, el registro anterior pasa a `nanofy.log.1`, de modo que cerrar
+/// tras horas de uso. Al arrancar, el registro anterior pasa a `spotplayer.log.1`, de modo que cerrar
 /// y abrir la aplicación —lo primero que uno hace cuando algo falla— no borre lo que hay que ver.
 struct LogSink {
     file: Option<std::fs::File>,
@@ -124,8 +126,8 @@ impl LogSink {
     fn new(paths: &config::Paths) -> Self {
         let file = (|| {
             std::fs::create_dir_all(&paths.state_dir).ok()?;
-            let ruta = paths.state_dir.join("nanofy.log");
-            let _ = std::fs::rename(&ruta, paths.state_dir.join("nanofy.log.1"));
+            let ruta = paths.state_dir.join("spotplayer.log");
+            let _ = std::fs::rename(&ruta, paths.state_dir.join("spotplayer.log.1"));
             std::fs::File::create(&ruta).ok()
         })();
         Self { file, escrito: 0 }
@@ -155,17 +157,20 @@ impl std::io::Write for LogSink {
 fn main() {
     // `--self-test`: la actualización arranca así la versión nueva antes de instalarla, para
     // saber que Windows o el antivirus la dejan abrir. Va lo primero: sin registro (no rota
-    // nanofy.log), sin leer ajustes y sin ventana.
+    // spotplayer.log), sin leer ajustes y sin ventana.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--self-test") {
         use std::io::Write;
         let mut out = std::io::stdout();
-        let _ = writeln!(out, "nanofy {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(out, "spotplayer {}", env!("CARGO_PKG_VERSION"));
         let _ = out.flush();
         std::process::exit(0);
     }
+    // `--fake`: catálogo de muestra y reproductor simulado, sin Spotify. Antes de `Paths::new`,
+    // que en ese modo usa carpetas propias.
+    fake::init_from_args(&std::env::args().collect::<Vec<_>>());
     let paths = config::Paths::new();
     env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("warn,nanofy=info"),
+        env_logger::Env::default().default_filter_or("warn,spotplayer=info"),
     )
     .format_timestamp_millis()
     .target(env_logger::Target::Pipe(Box::new(LogSink::new(&paths))))
@@ -222,7 +227,7 @@ fn main() {
         .collect();
 
     let config = shell::WindowConfig {
-        title: "Nanofy".to_string(),
+        title: "SpotPlayer".to_string(),
         size: (1120.0, 720.0),
         min_size: (760.0, 500.0),
         icon_rgba: Some(icon_rgba()),
@@ -258,7 +263,7 @@ fn set_app_user_model_id() {
     use windows::core::w;
     use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
     unsafe {
-        if let Err(e) = SetCurrentProcessExplicitAppUserModelID(w!("Nanofy.Desktop")) {
+        if let Err(e) = SetCurrentProcessExplicitAppUserModelID(w!("SpotPlayer.Desktop")) {
             log::warn!("no se pudo fijar el AppUserModelID: {e}");
         }
     }
@@ -312,7 +317,7 @@ fn audio_fetch_params() -> librespot_audio::AudioFetchParams {
 /// Instante de arranque para las marcas de tiempo `[t]`.
 pub static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
-/// Marca de tiempo relativa al arranque (solo se imprime con `nanofy=info`).
+/// Marca de tiempo relativa al arranque (solo se imprime con `spotplayer=info`).
 pub fn since_start_ms() -> u64 {
     START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0)
 }

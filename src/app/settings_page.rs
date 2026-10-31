@@ -17,7 +17,7 @@ use egui::{pos2, vec2, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect,
 use super::artist::{SEPARATOR, TAB_FONT, TAB_GAP, TAB_HOVER, TAB_ICON, TAB_SELECTED, TAB_TEXT};
 use super::icons::{self, Icon};
 use super::panels::{about_view, Tone, UpdAction};
-use super::theme::{self, Palette, GREEN};
+use super::theme::{self, Palette, ACCENT};
 use super::widgets::{child_in, galley_truncated, text_on_baseline};
 use super::{fmt_thousands, Action, App, Auth, Page};
 use crate::config::{Loudness, Quality, Settings, Theme};
@@ -538,7 +538,7 @@ impl App {
                 text_on_baseline(ui.painter(), pos2(x, base), g, color);
                 if selected {
                     let under = Rect::from_min_max(pos2(x - 6.0, sep_y - 1.2), pos2(x + w + 6.0, sep_y + 1.5));
-                    ui.painter().rect_filled(under, CornerRadius::same(1), GREEN);
+                    ui.painter().rect_filled(under, CornerRadius::same(1), ACCENT);
                 }
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -553,7 +553,7 @@ impl App {
             }
         }
         // La lupa abre y cierra el campo; con él abierto, la lupa va en verde.
-        let color = if self.settings_ui.search_open { GREEN } else { k.tab_icon };
+        let color = if self.settings_ui.search_open { ACCENT } else { k.tab_icon };
         if Self::slot_button(ui, ui.id().with("settings_search"), lupa, Icon::Search, 26.0, color).on_hover_text(t("Buscar en Ajustes")).clicked() {
             self.settings_ui.search_open = !self.settings_ui.search_open;
             self.settings_ui.search_focus = self.settings_ui.search_open;
@@ -1227,7 +1227,7 @@ impl App {
                 .char_limit(64)
                 .desired_width(rect.width() - 26.0),
         );
-        let edge = if r.has_focus() { GREEN.gamma_multiply(0.8) } else { k.field_edge };
+        let edge = if r.has_focus() { ACCENT.gamma_multiply(0.8) } else { k.field_edge };
         painter.rect_stroke(rect, CornerRadius::same(6), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         if r.lost_focus() {
             return Some(Event::Commit);
@@ -1286,7 +1286,7 @@ impl App {
         let name_g = galley_truncated(&painter, &name, theme::regular(14.5), k.row, 260.0);
         let x_rate = right - rate_g.size().x;
         let x_name = x_rate - name_g.size().x;
-        let dot = if rate == SOURCE_RATE { GREEN } else { k.warn };
+        let dot = if rate == SOURCE_RATE { ACCENT } else { k.warn };
         painter.circle_filled(pos2(x_name - 11.0, cy), 3.5, dot);
         let r1 = text_on_baseline(&painter, pos2(x_name, cy + 5.0), name_g, k.row);
         let r2 = text_on_baseline(&painter, pos2(x_rate, cy + 5.0), rate_g, k.sub);
@@ -1445,7 +1445,7 @@ impl App {
         let tex = self.app_logo(ui.ctx(), (HERO_PIC * ui.ctx().pixels_per_point()).round() as u32);
         painter.image(tex, pic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         let text_x = pic.max.x + 18.0;
-        let g = painter.layout_no_wrap("Nanofy".into(), theme::bold(22.0), k.title);
+        let g = painter.layout_no_wrap("SpotPlayer".into(), theme::bold(22.0), k.title);
         text_on_baseline(&painter, pos2(text_x, r.min.y + 49.0), g, k.title);
         let g = painter.layout_no_wrap(tr!("Versión {}", crate::update::current_version()), theme::regular(14.5), k.sub);
         text_on_baseline(&painter, pos2(text_x + 1.0, r.min.y + 77.0), g, k.sub);
@@ -1562,8 +1562,8 @@ impl App {
         painter.galley(pos2(x, top), explain, k.sub);
         // La URI en verde y monoespaciada, con «Copiar».
         let uri_y = top + explain_h + 4.0 + 15.0;
-        let g = painter.layout_no_wrap(crate::webauth::PERSONAL_REDIRECT_URI.to_string(), FontId::monospace(13.0), GREEN);
-        let uri_r = text_on_baseline(&painter, pos2(x, uri_y + 4.5), g, GREEN);
+        let g = painter.layout_no_wrap(crate::webauth::PERSONAL_REDIRECT_URI.to_string(), FontId::monospace(13.0), ACCENT);
+        let uri_r = text_on_baseline(&painter, pos2(x, uri_y + 4.5), g, ACCENT);
         let id = ui.id().with("settings_dev_app");
         let copy_w = (painter.layout_no_wrap(t("Copiar").to_string(), theme::regular(14.5), Color32::WHITE).size().x + 36.0).round();
         if pill_button(ui, id.with("copy"), uri_r.max.x + 12.0 + copy_w, uri_y, t("Copiar"), false, true, k).clicked() {
@@ -1584,7 +1584,7 @@ impl App {
                 .font(theme::regular(14.5))
                 .desired_width(field.width() - 26.0),
         );
-        let edge = if r.has_focus() { GREEN.gamma_multiply(0.8) } else { k.field_edge };
+        let edge = if r.has_focus() { ACCENT.gamma_multiply(0.8) } else { k.field_edge };
         painter.rect_stroke(field, CornerRadius::same(6), Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         let personal = self.api.personal_configured();
         let typed = self.settings_ui.client_id_edit.clone().unwrap_or_default().trim().to_string();
@@ -1702,7 +1702,7 @@ impl App {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     let color = if *on {
-                        GREEN
+                        ACCENT
                     } else if *enabled {
                         if k.dark {
                             Color32::from_gray(229)
@@ -1719,7 +1719,7 @@ impl App {
                         text_on_baseline(&painter, pos2(row.min.x + 12.0, y + 25.5 + note_h + 1.0), g, k.sub);
                     }
                     if *on {
-                        icons::paint(&painter, Rect::from_center_size(pos2(row.max.x - 18.0, y + row_h / 2.0), vec2(18.0, 18.0)), GREEN, Icon::Check);
+                        icons::paint(&painter, Rect::from_center_size(pos2(row.max.x - 18.0, y + row_h / 2.0), vec2(18.0, 18.0)), ACCENT, Icon::Check);
                     }
                     if *enabled && resp.clicked() {
                         chosen = Some(i);
@@ -1795,10 +1795,10 @@ fn paint_switch(ui: &egui::Ui, id: egui::Id, c: Pos2, on: bool, enabled: bool, k
     let tt = ui.ctx().animate_bool_with_time(id.with("switch"), on, 0.12);
     let track = Rect::from_center_size(c, vec2(40.0, 22.0));
     let off = if k.dark { Color32::from_gray(62) } else { p.hover.lerp_to_gamma(p.text, 0.12) };
-    let fill = dim(off.lerp_to_gamma(GREEN, tt), enabled);
+    let fill = dim(off.lerp_to_gamma(ACCENT, tt), enabled);
     ui.painter().rect_filled(track, CornerRadius::same(11), fill);
     let kx = track.min.x + 11.0 + 18.0 * tt;
-    let knob = if on { Color32::BLACK } else if k.dark { Color32::from_gray(235) } else { p.card };
+    let knob = if on { theme::ON_ACCENT } else if k.dark { Color32::from_gray(235) } else { p.card };
     ui.painter().circle_filled(pos2(kx, track.center().y), 8.0, dim(knob, enabled));
 }
 
@@ -1843,7 +1843,7 @@ fn pill_button(ui: &mut egui::Ui, id: egui::Id, right: f32, cy: f32, label: &str
     let resp = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
     let hovered = enabled && resp.hovered();
     let (fill, color) = if primary {
-        (if hovered { GREEN.lerp_to_gamma(Color32::WHITE, 0.12) } else { GREEN }, Color32::BLACK)
+        (if hovered { theme::hover_lift(ACCENT) } else { ACCENT }, theme::ON_ACCENT)
     } else {
         (if hovered { k.control_hover } else { k.control }, k.control_text)
     };

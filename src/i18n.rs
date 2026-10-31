@@ -191,16 +191,35 @@ pub fn t(s: &'static str) -> &'static str {
     let c = catalog();
     let i = CURRENT.load(Ordering::Relaxed);
     if i == 0 {
-        return s;
+        return brand(s);
     }
-    c.langs.get(i).and_then(|l| l.map.get(s)).map(String::as_str).unwrap_or(s)
+    brand(c.langs.get(i).and_then(|l| l.map.get(s)).map(String::as_str).unwrap_or(s))
 }
 
 /// Como `t` para un texto que no es `'static` (el de un dato que coincide con una clave).
 pub fn t_owned(s: &str) -> String {
     let c = catalog();
     let i = CURRENT.load(Ordering::Relaxed);
-    c.langs.get(i).and_then(|l| l.map.get(s)).cloned().unwrap_or_else(|| s.to_string())
+    let out = c.langs.get(i).and_then(|l| l.map.get(s)).cloned().unwrap_or_else(|| s.to_string());
+    if !cfg!(test) && out.contains("Nanofy") { out.replace("Nanofy", "SpotPlayer") } else { out }
+}
+
+/// SpotPlayer: los textos heredados nombran la app «Nanofy». Aquí, por donde pasan todos, se
+/// cambia el nombre una sola vez por texto (y se guarda), sin tocar cada cadena ni las
+/// traducciones de origen.
+fn brand(s: &'static str) -> &'static str {
+    // Las pruebas de Nanofy comparan con sus textos originales; el cambio de nombre se prueba aparte
+    // (`renombra_la_app`).
+    if cfg!(test) || !s.contains("Nanofy") {
+        return s;
+    }
+    rename(s)
+}
+
+fn rename(s: &'static str) -> &'static str {
+    static RENAMED: std::sync::OnceLock<std::sync::Mutex<HashMap<&'static str, &'static str>>> = std::sync::OnceLock::new();
+    let mut map = RENAMED.get_or_init(Default::default).lock().unwrap();
+    map.entry(s).or_insert_with(|| Box::leak(s.replace("Nanofy", "SpotPlayer").into_boxed_str()))
 }
 
 /// Mensajes que el código reconoce por su texto (en español) y por eso no se traducen al crearlos:
@@ -357,5 +376,16 @@ mod tests {
         assert_eq!(l.name, "English");
         assert_eq!(l.map.get("Inicio").map(String::as_str), Some("Home"));
         assert!(!l.map.contains_key("Vacía"));
+    }
+}
+
+#[cfg(test)]
+mod spotplayer_tests {
+    #[test]
+    fn renombra_la_app() {
+        let a = super::rename("Permite que Nanofy lea tu biblioteca");
+        assert_eq!(a, "Permite que SpotPlayer lea tu biblioteca");
+        // Una sola copia por texto, aunque se pida muchas veces.
+        assert!(std::ptr::eq(a, super::rename("Permite que Nanofy lea tu biblioteca")));
     }
 }

@@ -2,15 +2,125 @@
 //!
 //! Fondo casi negro, contenido en tarjetas redondeadas ligeramente más claras, acento verde
 //! y una tipografía geométrica del sistema con familia negrita propia para los títulos.
+//!
+//! SpotPlayer: los colores son variables con nombre y viven aquí. Cambiar un valor lo cambia en
+//! toda la interfaz; las vistas usan los nombres, nunca un color escrito a mano. Las vistas
+//! nuevas usan `sp` (los colores de las maquetas fijadas, `mockup/locked/README.md`); las de
+//! Nanofy que sobreviven conservan su juego de colores con nombre hasta que una entrega las
+//! rehaga, y entonces pasan aquí. No son colores del tema (y pueden ir escritos): el blanco que
+//! deja una textura tal cual, el color de relleno al medir un texto, las máscaras de los iconos y
+//! los tonos que salen de una portada.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke};
 
 use crate::config::Theme;
 
-pub const GREEN: Color32 = Color32::from_rgb(30, 215, 96);
-pub const GREEN_DARK: Color32 = Color32::from_rgb(20, 90, 50);
-pub const RED: Color32 = Color32::from_rgb(240, 90, 90);
-pub const BLUE: Color32 = Color32::from_rgb(70, 140, 255);
+/// El acento: botones de reproducir, interruptores encendidos, enlaces, lo que suena.
+pub const ACCENT: Color32 = Color32::from_rgb(30, 215, 96);
+/// El acento apagado: fondo de las portadas que aún no han llegado.
+pub const ACCENT_DIM: Color32 = Color32::from_rgb(20, 90, 50);
+/// Texto e iconos sobre un relleno de acento.
+pub const ON_ACCENT: Color32 = Color32::BLACK;
+/// Errores y avisos graves.
+pub const DANGER: Color32 = Color32::from_rgb(240, 90, 90);
+/// Información neutra (p. ej. reproduciendo en otro dispositivo).
+pub const INFO: Color32 = Color32::from_rgb(70, 140, 255);
+/// Cuánto se aclara hacia el blanco un control relleno de acento bajo el ratón.
+pub const HOVER_LIFT: f32 = 0.12;
+
+/// `c` aclarado `t` hacia el blanco.
+pub fn lift(c: Color32, t: f32) -> Color32 {
+    c.lerp_to_gamma(Color32::WHITE, t)
+}
+
+/// Un relleno de acento bajo el ratón.
+pub fn hover_lift(c: Color32) -> Color32 {
+    lift(c, HOVER_LIFT)
+}
+
+/// Los colores de SpotPlayer, los de las maquetas fijadas (nombres de `mockup/locked/README.md`
+/// en mayúsculas). Solo oscuro, como las maquetas. Amarillo = lo que suena; azul = la selección
+/// de la lista que tiene el foco, y nada más.
+#[allow(dead_code)]
+pub mod sp {
+    use egui::Color32;
+
+    /// Lo que suena, el relleno del avance y del volumen, los conmutadores encendidos.
+    pub const ACCENT_PLAYING: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
+    /// La franja de la selección en la lista que tiene el foco.
+    pub const ACCENT_SELECTION: Color32 = Color32::from_rgb(0x21, 0x39, 0x5b);
+    pub const SELECTION_TEXT: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
+    pub const SELECTION_TEXT_SECONDARY: Color32 = Color32::from_rgb(0xa9, 0xbd, 0xd8);
+    /// La selección de una lista sin el foco; el elemento actual de la barra lateral y del índice
+    /// de artistas.
+    pub const SELECTION_INACTIVE: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
+    pub const MENU_HOVER: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
+    /// Títulos de canción y texto principal.
+    pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
+    /// Artistas, álbumes, duraciones.
+    pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
+    /// Años, cuentas, cabeceras de columna, números de pista.
+    pub const TEXT_TERTIARY: Color32 = Color32::from_rgb(0x87, 0x87, 0x87);
+    pub const SURFACE_MAIN: Color32 = Color32::from_rgb(0x1c, 0x1c, 0x1c);
+    pub const SURFACE_SIDE: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    pub const SURFACE_DOCK: Color32 = Color32::from_rgb(0x27, 0x27, 0x27);
+    pub const SURFACE_BAR: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+    pub const SURFACE_CONTROLS: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
+    pub const SURFACE_SEEK: Color32 = Color32::from_rgb(0x1b, 0x1b, 0x1b);
+    pub const SURFACE_POPUP: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
+    /// Separadores de filas y secciones.
+    pub const LINE: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
+    /// Bordes de panel y divisiones de las celdas de la barra de control.
+    pub const DIVIDER: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
+
+    // --- Barra de título
+    /// Celdas de la barra de título: el menú de la app y los botones de la ventana.
+    pub const SURFACE_CELL: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    pub const WINDOW_BUTTON_HOVER: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+    pub const WINDOW_CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
+    pub const APP_NAME: Color32 = Color32::from_rgb(0xc9, 0xc9, 0xc9);
+    /// Dónde estás, junto a atrás y adelante.
+    pub const CRUMB: Color32 = Color32::from_rgb(0xf0, 0xf0, 0xf0);
+    pub const TITLE_SEPARATOR: Color32 = Color32::from_rgb(0x44, 0x44, 0x44);
+    pub const SEARCH_FIELD: Color32 = Color32::from_rgb(0x2c, 0x2c, 0x2c);
+    pub const SEARCH_FIELD_FOCUS: Color32 = Color32::from_rgb(0x7a, 0x7a, 0x7a);
+
+    // --- Iconos y controles
+    pub const ICON: Color32 = Color32::from_rgb(0xc9, 0xc9, 0xc9);
+    pub const ICON_DIM: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
+    pub const ICON_DISABLED: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
+    /// Campos y grupos de botones dentro de una página (filtro, vistas).
+    pub const FIELD: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    /// La opción elegida de un grupo de botones; una píldora activa.
+    pub const TOGGLE_ON: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+    /// Etiquetas de formato de la barra de control («OGG», «320k») y botones planos.
+    pub const CHIP: Color32 = Color32::from_rgb(0x38, 0x38, 0x38);
+    pub const CHIP_TEXT: Color32 = Color32::from_rgb(0x9a, 0x9a, 0x9a);
+    pub const SCROLL_TRACK: Color32 = Color32::from_rgb(0x24, 0x24, 0x24);
+    pub const SCROLL_THUMB: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+
+    // --- Avance y volumen
+    pub const SEEK_TRACK: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+    pub const SEEK_KNOB: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
+    pub const TIME: Color32 = Color32::from_rgb(0xf2, 0xf2, 0xf2);
+    pub const TIME_TOTAL: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
+
+    // --- Barra lateral
+    pub const NAV_TEXT: Color32 = Color32::from_rgb(0xcf, 0xcf, 0xcf);
+    pub const NAV_PLAYLIST: Color32 = Color32::from_rgb(0xbd, 0xbd, 0xbd);
+
+    // --- Panel de la cola
+    pub const DOCK_TAB_OFF: Color32 = Color32::from_rgb(0x8c, 0x8c, 0x8c);
+    pub const DOCK_TAB_ON: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
+    pub const DOCK_SOURCE_BAR: Color32 = Color32::from_rgb(0x23, 0x23, 0x23);
+    pub const DOCK_TEXT: Color32 = Color32::from_rgb(0xd6, 0xd6, 0xd6);
+    pub const DOCK_SUB: Color32 = Color32::from_rgb(0x93, 0x93, 0x93);
+    pub const DOCK_TIME: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
+    pub const DOCK_ALBUM: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
+    pub const DOCK_BUTTON: Color32 = Color32::from_rgb(0x36, 0x36, 0x36);
+    pub const DOCK_BUTTON_TEXT: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xb4);
+    pub const DOCK_FIELD: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+}
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
@@ -146,9 +256,9 @@ pub fn apply(ctx: &egui::Context, theme: Theme, zoom: f32) {
         v.menu_corner_radius = CornerRadius::same(14);
         v.popup_shadow.color = Color32::from_black_alpha(if dark { 120 } else { 40 });
         v.window_shadow.color = Color32::from_black_alpha(if dark { 140 } else { 50 });
-        v.selection.bg_fill = GREEN.gamma_multiply(0.35);
-        v.selection.stroke = Stroke::new(1.0, GREEN);
-        v.hyperlink_color = GREEN;
+        v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
+        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.hyperlink_color = ACCENT;
         v.widgets.noninteractive.bg_fill = p.card;
         v.widgets.noninteractive.weak_bg_fill = p.card2;
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);

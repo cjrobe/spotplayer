@@ -15,6 +15,8 @@
 !assets/resonancia-original.png
 !docs/screenshots/*.png
 !docs/social-preview.png
+# SpotPlayer: las portadas del catálogo de muestra de `--fake`.
+!assets/fake/**/*.png
 assets/windows-icon-check.png
 
 # Restos del `cargo vendor` en las crates parcheadas (no hacen falta para compilar).

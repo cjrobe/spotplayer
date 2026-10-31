@@ -13,7 +13,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Sense};
 
 use super::icons::{self, Icon};
 use super::player_menu::{Anchor, SongMenu};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{galley_truncated, text_on_baseline};
 use super::{Action, App, Page, PlayState, PlayTarget, Repeat};
 use crate::api::Req;
@@ -311,7 +311,7 @@ impl App {
             let ink_right = r.max.x;
             if on {
                 let under = Rect::from_min_max(pos2(x - UNDER_PAD.0, y - 1.0), pos2(ink_right + UNDER_PAD.1, y + 1.0));
-                painter.rect_filled(under, CornerRadius::same(1), GREEN);
+                painter.rect_filled(under, CornerRadius::same(1), ACCENT);
             }
             let hit = Rect::from_min_max(pos2(x - 12.0, rect.min.y), pos2(ink_right + 14.0, y));
             let resp = ui.interact(hit, egui::Id::new(("queue_tab", k)), Sense::click());
@@ -415,7 +415,7 @@ impl App {
                 if down {
                     if drop_target(uris, from, slot).is_some() {
                         let my = o.y + first - ROW / 2.0 + ROW * slot as f32;
-                        painter.rect_filled(Rect::from_min_max(pos2(o.x + COVER_X, my - 1.0), pos2(o.x + CLOSE_X + 8.0, my + 1.0)), CornerRadius::same(1), GREEN);
+                        painter.rect_filled(Rect::from_min_max(pos2(o.x + COVER_X, my - 1.0), pos2(o.x + CLOSE_X + 8.0, my + 1.0)), CornerRadius::same(1), ACCENT);
                     }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 } else if let (Some((before, after)), Some(uri)) = (drop_target(uris, from, slot), uris.get(from).cloned()) {
@@ -468,14 +468,14 @@ impl App {
             }
         }
         if g.context {
-            let shuffle = if self.player.shuffle { GREEN } else { ink.icon };
+            let shuffle = if self.player.shuffle { ACCENT } else { ink.icon };
             if icon_button(ui, egui::Id::new(("queue_shuffle", gi)), pos2(o.x + SHUFFLE_X, y + SHUFFLE_DY), BAR_ICON, Icon::Shuffle, shuffle, t("Aleatorio")).clicked() {
                 self.toggle_shuffle();
             }
             let (icon, color) = match self.player.repeat {
                 Repeat::Off => (Icon::Repeat, ink.icon),
-                Repeat::Context => (Icon::Repeat, GREEN),
-                Repeat::Track => (Icon::RepeatOne, GREEN),
+                Repeat::Context => (Icon::Repeat, ACCENT),
+                Repeat::Track => (Icon::RepeatOne, ACCENT),
             };
             if icon_button(ui, egui::Id::new(("queue_repeat", gi)), pos2(o.x + REPEAT_X, y + REPEAT_DY), BAR_ICON, icon, color, t("Repetir")).clicked() {
                 self.cycle_repeat();
@@ -515,7 +515,7 @@ impl App {
             let foot = y + BAR_FOOT;
             for (k, h) in hs.iter().enumerate() {
                 let cx = cover.center().x + BAR_DX + BAR_GAP * (k as f32 - 1.0);
-                painter.rect_filled(Rect::from_min_max(pos2(cx - BAR_W / 2.0, foot - h), pos2(cx + BAR_W / 2.0, foot)), CornerRadius::same(1), GREEN);
+                painter.rect_filled(Rect::from_min_max(pos2(cx - BAR_W / 2.0, foot - h), pos2(cx + BAR_W / 2.0, foot)), CornerRadius::same(1), ACCENT);
             }
         }
         let max_w = TEXT_END - TEXT_X;
@@ -603,7 +603,7 @@ impl App {
         painter.rect_filled(track, CornerRadius::same(13), ink.track);
         let t = ui.ctx().animate_bool_with_time(egui::Id::new("queue_autoplay_knob"), on, 0.12);
         let kx = track.min.x + KNOB_OFF + (KNOB_ON - KNOB_OFF) * t;
-        painter.circle_filled(pos2(kx, cy), KNOB_R, if on { GREEN } else { ink.knob_off });
+        painter.circle_filled(pos2(kx, cy), KNOB_R, if on { ACCENT } else { ink.knob_off });
         if resp.clicked() {
             self.set_autoplay(!on);
         }

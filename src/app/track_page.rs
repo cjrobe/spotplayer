@@ -19,7 +19,7 @@ use super::lyrics_panel::{first_base, ink_left, scroll_step, sung_chars, sung_ro
 use super::player_menu::{Anchor, SongMenu};
 use super::library_masks::LibMask;
 use super::song_masks as sm;
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{child_in, galley_truncated, text_on_baseline, uri_to_link, RowOpts, Source};
 use super::{fmt_thousands, Action, App, Page, PlayState, PlayTarget};
 use crate::api::Req;
@@ -518,7 +518,7 @@ impl App {
             }
             if on {
                 let u = Rect::from_min_max(pos2(o.x + x - UNDER_L, rule_y - UNDER_UP), pos2(o.x + x + (r - l) + UNDER_R, rule_y - UNDER_UP + UNDER_H));
-                painter.rect_filled(u, CornerRadius::ZERO, GREEN);
+                painter.rect_filled(u, CornerRadius::ZERO, ACCENT);
             }
             x += (r - l) + TAB_GAP;
         }
@@ -624,14 +624,14 @@ impl App {
         // Play / pausa.
         let rect = Rect::from_center_size(play, vec2(2.0 * PLAY_R, 2.0 * PLAY_R));
         let r = ui.interact(rect, ui.id().with("track_play"), Sense::click()).on_hover_text(if playing { t("Pausar") } else { t("Reproducir") });
-        let green = if r.hovered() { GREEN.lerp_to_gamma(Color32::WHITE, 0.15) } else { GREEN };
+        let green = if r.hovered() { theme::lift(ACCENT, 0.15) } else { ACCENT };
         painter.circle_filled(play, PLAY_R, green);
         if playing {
             for dx in [-4.25, 4.25] {
-                painter.rect_filled(Rect::from_center_size(pos2(play.x + dx, play.y), vec2(4.0, 13.5)), CornerRadius::same(1), Color32::BLACK);
+                painter.rect_filled(Rect::from_center_size(pos2(play.x + dx, play.y), vec2(4.0, 13.5)), CornerRadius::same(1), theme::ON_ACCENT);
             }
         } else {
-            paint_mask(painter, "song-play", &sm::PLAY, px(painter, play), Color32::BLACK);
+            paint_mask(painter, "song-play", &sm::PLAY, px(painter, play), theme::ON_ACCENT);
         }
         if r.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -663,7 +663,7 @@ impl App {
             let rect = Rect::from_center_size(c, vec2(40.0, 40.0));
             let r = ui.interact(rect, ui.id().with(("track_btn", k)), Sense::click()).on_hover_text(tip);
             let on = (k == 0 && liked) || (k == 3 && downloaded) || (k == 5 && self.song_more.as_ref().is_some_and(|m| m.row.0 == "track_page"));
-            let base = if on && k != 5 { GREEN } else if on { Color32::WHITE } else { INK.icon };
+            let base = if on && k != 5 { ACCENT } else if on { Color32::WHITE } else { INK.icon };
             let color = if r.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 if on { base } else { Color32::WHITE }
@@ -672,7 +672,7 @@ impl App {
             };
             if k == 0 && liked {
                 // Relleno: el corazón de las filas, del mismo tamaño que la máscara (22,4 × 19,4).
-                super::icons::paint(painter, Rect::from_center_size(pos2(c.x, c.y + 0.6), vec2(27.0, 27.0)), GREEN, super::icons::Icon::HeartFilled);
+                super::icons::paint(painter, Rect::from_center_size(pos2(c.x, c.y + 0.6), vec2(27.0, 27.0)), ACCENT, super::icons::Icon::HeartFilled);
             } else {
                 paint_mask(painter, name, mask, px(painter, c), color);
             }
@@ -727,7 +727,7 @@ impl App {
             };
             let r = ui.interact(Rect::from_center_size(c, vec2(40.0, 40.0)), ui.id().with(("track_lyr_icon", k)), Sense::click()).on_hover_text(tip);
             let active = (k == 0 && on) || (k == 2 && self.track_notes);
-            let base = if active { GREEN } else { INK.icon };
+            let base = if active { ACCENT } else { INK.icon };
             let color = if r.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 base.lerp_to_gamma(Color32::WHITE, 0.3)

@@ -5,7 +5,7 @@
 use egui::{pos2, vec2, Align, Color32, CornerRadius, Label, Layout, Rect, RichText, Sense};
 
 use super::icons::{self, Icon};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{child_in, galley_truncated, text_on_baseline, uri_to_link, vertical_gradient, CardInfo, CardKind, RowOpts, Source};
 use super::{fmt_thousands, Action, App, Page, PlayTarget};
 use crate::api::Req;
@@ -161,7 +161,7 @@ impl App {
         let top_uris: Vec<String> = page.top.iter().map(|t| t.uri.clone()).collect();
         let play = Rect::from_center_size(pos2(xr - 319.0, cy), vec2(41.0, 41.0));
         let mut c = child_in(ui, play, Layout::left_to_right(Align::Center));
-        if icons::round_button(&mut c, Icon::Play, 41.0, GREEN, Color32::BLACK).on_hover_text(t("Reproducir")).clicked() {
+        if icons::round_button(&mut c, Icon::Play, 41.0, ACCENT, theme::ON_ACCENT).on_hover_text(t("Reproducir")).clicked() {
             if let Some(t) = self.artist_play_target(id, page) {
                 self.actions.push(Action::Play(t));
             }
@@ -242,7 +242,7 @@ impl App {
             text_on_baseline(ui.painter(), pos2(x, base), g, color);
             if selected {
                 let under = Rect::from_min_max(pos2(x - 6.0, sep_y - 1.2), pos2(x + w + 6.0, sep_y + 1.5));
-                ui.painter().rect_filled(under, CornerRadius::same(1), GREEN);
+                ui.painter().rect_filled(under, CornerRadius::same(1), ACCENT);
             }
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -255,7 +255,7 @@ impl App {
 
         // Lupa detrás de la última pestaña; el campo de búsqueda se abre a su derecha.
         let lupa = pos2(x - TAB_GAP + 70.0, row.min.y + 31.1);
-        let color = if self.artist_search_open { GREEN } else { TAB_ICON };
+        let color = if self.artist_search_open { ACCENT } else { TAB_ICON };
         if Self::slot_button(ui, ui.id().with("artist_search"), lupa, Icon::Search, 29.0, color).on_hover_text(t("Buscar dentro del artista")).clicked() {
             self.artist_search_open = !self.artist_search_open;
             self.artist_search_focus = self.artist_search_open;
@@ -463,7 +463,7 @@ impl App {
                 let more = bio.chars().count() > 320;
                 r.add(Label::new(RichText::new(format!("{excerpt}{}", if more { "…" } else { "" })).small().color(p.weak)).wrap());
                 if more {
-                    let link = r.add(Label::new(RichText::new(t("Leer más")).small().color(GREEN)).sense(Sense::click()));
+                    let link = r.add(Label::new(RichText::new(t("Leer más")).small().color(ACCENT)).sense(Sense::click()));
                     if link.clicked() {
                         self.artist_tab = 6;
                     }

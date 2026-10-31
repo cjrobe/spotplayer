@@ -6,7 +6,7 @@ use egui::{pos2, vec2, Align, Color32, CornerRadius, Label, Layout, Rect, RichTe
 use librespot_playback::player::LoadFailure;
 
 use super::icons::{self, Icon};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{child_in, galley_truncated, text_on_baseline};
 use super::{Action, App, Auth, Page, PlayState, PlayTarget, Repeat, SideTab, SEARCH_ID, SIDEBAR_W};
 use crate::api::Req;
@@ -315,7 +315,7 @@ impl App {
             UpdatePill::Icon => PILL_H,
         };
         let (rect, resp) = ui.allocate_exact_size(vec2(w, PILL_H), if applying { Sense::hover() } else { Sense::click() });
-        let fill = if resp.hovered() && !applying { GREEN.lerp_to_gamma(Color32::WHITE, 0.12) } else { GREEN };
+        let fill = if resp.hovered() && !applying { theme::hover_lift(ACCENT) } else { ACCENT };
         ui.painter().rect_filled(rect, CornerRadius::same((PILL_H / 2.0) as u8), fill);
         match pill {
             UpdatePill::Full(_) => {
@@ -506,7 +506,7 @@ impl App {
             // su texto), traducidos al mostrarlos.
             let text = crate::i18n::t_message(&text);
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                let color = if err { theme::RED } else { p.weak };
+                let color = if err { theme::DANGER } else { p.weak };
                 ui.add_space(12.0);
                 // «Conecta tu biblioteca…» llega desde cualquier página que lea la Web API: la
                 // acción va con el aviso. (De abajo arriba: queda debajo del texto.)
@@ -560,7 +560,7 @@ impl App {
         let icon_color = if color == st.child { st.icon } else { color };
         let c = rect.center().y;
         if dynamic {
-            super::widgets::paint_bolt(ui.painter(), pos2(rect.min.x + 38.5, c - 1.0), 15.0, GREEN);
+            super::widgets::paint_bolt(ui.painter(), pos2(rect.min.x + 38.5, c - 1.0), 15.0, ACCENT);
         } else {
             icons::paint_side(ui.painter(), pos2(rect.min.x + 38.5, c - 1.0), 16.0, icon_color, Icon::PlaylistItem);
         }
@@ -669,14 +669,14 @@ impl App {
                     self.seek_by(15_000);
                 }
             } else {
-                let shuffle = if self.player.shuffle { GREEN } else { st.icon };
+                let shuffle = if self.player.shuffle { ACCENT } else { st.icon };
                 if self.bar_icon(ui, boxed(x0 + 154.0, 0.0), Icon::Shuffle, shuffle, t("Aleatorio (S)")).clicked() {
                     self.toggle_shuffle();
                 }
                 let (rep_icon, rep_color) = match self.player.repeat {
                     Repeat::Off => (Icon::Repeat, st.icon),
-                    Repeat::Context => (Icon::Repeat, GREEN),
-                    Repeat::Track => (Icon::RepeatOne, GREEN),
+                    Repeat::Context => (Icon::Repeat, ACCENT),
+                    Repeat::Track => (Icon::RepeatOne, ACCENT),
                 };
                 if self.bar_icon(ui, boxed(x0 + 197.0, 1.0), rep_icon, rep_color, t("Repetir (R)")).clicked() {
                     self.cycle_repeat();
@@ -733,7 +733,7 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         let loading = self.player.state == PlayState::Loading;
-        let fill = if loading { st.loading } else { GREEN };
+        let fill = if loading { st.loading } else { ACCENT };
         let fill = if resp.hovered() { fill.lerp_to_gamma(Color32::WHITE, 0.12) } else { fill };
         let painter = ui.painter();
         // Aro oscuro, más grueso arriba (sombra), y un brillo claro por dentro abajo.
@@ -1019,7 +1019,7 @@ impl App {
         if let Some(np) = &np {
             if let (Some(id), Some(x)) = (&np.id, lay.heart) {
                 let liked = self.player.liked.unwrap_or(false);
-                let (icon, color) = if liked { (Icon::HeartFilled, GREEN) } else { (Icon::Heart, st.icon) };
+                let (icon, color) = if liked { (Icon::HeartFilled, ACCENT) } else { (Icon::Heart, st.icon) };
                 let tip = if liked { t("Quitar de Me gusta") } else { t("Guardar en Me gusta") };
                 if self.bar_icon(ui, boxed(x, 1.0), icon, color, tip).clicked() {
                     self.actions.push(Action::Like(id.clone(), !liked));
@@ -1066,7 +1066,7 @@ impl App {
         let dev_color = if dev_open {
             Color32::WHITE
         } else if self.player.remote.is_some() {
-            theme::BLUE
+            theme::INFO
         } else {
             st.icon
         };
@@ -1206,7 +1206,7 @@ impl App {
             | PlaybackErrorKind::Stalled
             | PlaybackErrorKind::NoOutput
             | PlaybackErrorKind::NotPremium => p.warn,
-            _ => theme::RED,
+            _ => theme::DANGER,
         };
         let width = (ctx.content_rect().width() - 2.0 * 24.0).clamp(240.0, 620.0);
         let mut action: Option<BannerAction> = None;
@@ -1490,7 +1490,7 @@ impl BarStyle {
                 fill: p.text,
                 shadow: Color32::TRANSPARENT,
                 separator: p.border,
-                play_ring: GREEN.gamma_multiply(0.5),
+                play_ring: ACCENT.gamma_multiply(0.5),
                 loading: p.card,
             }
         }

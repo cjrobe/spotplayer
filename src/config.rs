@@ -16,7 +16,9 @@ pub struct Paths {
 
 impl Paths {
     pub fn new() -> Self {
-        let pd = ProjectDirs::from("", "", "nanofy")
+        // El modo de prueba (`--fake`) no toca los ajustes ni la caché de la cuenta de verdad.
+        let name = crate::fake::profile().unwrap_or_else(|| "spotplayer".to_string());
+        let pd = ProjectDirs::from("", "", &name)
             .expect("no se pudo determinar el directorio de usuario");
         let state_dir = pd
             .state_dir()
@@ -255,7 +257,7 @@ pub const UPDATE_AUTO_DEFAULT: bool = true;
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            device_name: "Nanofy".to_string(),
+            device_name: "SpotPlayer".to_string(),
             device_id: random_hex(),
             quality: Quality::High,
             normalisation: true,

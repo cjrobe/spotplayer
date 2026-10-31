@@ -16,13 +16,18 @@ mod menu_masks;
 mod add_panel;
 mod pages;
 mod panels;
+// La barra superior, la lateral y la del reproductor de Nanofy: sustituidas por las de
+// SpotPlayer (`spotplayer`); se quitan cuando el marco nuevo pase la prueba en vivo.
+#[allow(dead_code)]
 mod player_bar;
 mod player_menu;
 mod lyrics_panel;
+#[allow(dead_code)]
 mod queue_panel;
 mod reconnect;
 mod settings_page;
 mod song_masks;
+mod spotplayer;
 mod theme;
 mod track_page;
 mod warm;
@@ -35,7 +40,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use egui::{Frame, Key, Margin, Modifiers};
+use egui::{Key, Modifiers};
 use souvlaki::{MediaControlEvent, SeekDirection};
 
 use crate::api::{Api, ApiResult, Req, Resp};
@@ -51,8 +56,8 @@ use crate::update::{FailKind, MoveReason, Stage, UpdateInfo, UpdateResult};
 use crate::webauth::WebAuth;
 use crate::i18n::t;
 
-pub use theme::GREEN;
-pub const ERROR_RED: egui::Color32 = theme::RED;
+pub use theme::ACCENT;
+pub const ERROR_RED: egui::Color32 = theme::DANGER;
 pub const ROW_H: f32 = 56.0;
 pub const SIDEBAR_W: f32 = 272.0;
 /// Alto del panel del reproductor: barra de 80 px, 5 por encima y 10 por debajo.
@@ -1237,6 +1242,8 @@ pub struct App {
     diag_step: u8,
 
     pub actions: Vec<Action>,
+    /// Estado de las vistas de SpotPlayer (`spotplayer`).
+    pub sp: spotplayer::State,
 }
 
 impl App {
@@ -1645,6 +1652,7 @@ impl App {
             diag_started: None,
             diag_step: 0,
             actions: Vec::new(),
+            sp: spotplayer::State::default(),
         };
         app.apply_theme(ctx);
         if let Some(snap) = snapshot {
@@ -2350,7 +2358,7 @@ impl App {
 
     /// Consulta la última release en GitHub (en un hilo). `manual` = pulsado en Ajustes.
     pub fn check_updates(&mut self, manual: bool) {
-        if self.update_busy {
+        if !crate::update::ENABLED || self.update_busy {
             return;
         }
         self.update_busy = true;
@@ -3698,6 +3706,7 @@ impl App {
                 Msg::ReleaseNotes(info) => self.current_notes = Some(info),
                 Msg::Control(req) => {
                     ui_phase("orden de control", || short(req.cmd.to_string()));
+                    crate::perf::control_handled(req.at);
                     let reply = self.control_exec(ctx, &req.cmd);
                     let _ = req.reply.send(reply);
                 }
@@ -9005,142 +9014,12 @@ impl crate::shell::UiApp for App {
             return;
         }
 
-        // Barra superior a todo el ancho (59 px, como en la referencia de diseño).
-        egui::Panel::top("topbar")
-            .exact_size(TOPBAR_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::new().fill(bg).inner_margin(Margin::ZERO))
-            .show(ui, |ui| self.top_bar(ui));
-
-        // Biblioteca a la izquierda, de arriba abajo: el reproductor va solo bajo el contenido.
-        if self.settings.sidebar_visible {
-            egui::Panel::left("sidebar")
-                .exact_size(SIDEBAR_W)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(Frame::new().fill(bg).inner_margin(Margin::ZERO))
-                .show(ui, |ui| self.sidebar(ui));
-        }
-
-        // Reproductor bajo el contenido: 5 px por encima, 6 a la derecha y 10 por debajo.
-        egui::Panel::bottom("player")
-            .exact_size(PLAYER_PANEL_H)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(Frame::new().fill(bg).inner_margin(Margin {
-                left: if self.settings.sidebar_visible { 0 } else { 6 },
-                right: 6,
-                top: 5,
-                bottom: 10,
-            }))
-            .show(ui, |ui| self.player_bar(ui));
-
-        // La cola y la letra van en sus paneles de cristal sobre el contenido (abajo).
-        // Las páginas de canción comparten el desplazamiento: al cambiar de canción (la página
-        // sigue a la que suena) quien estaba en la letra sigue en la letra.
-        let page_key = match self.page() {
-            Page::Track(_) => "Track".to_string(),
-            p => format!("{p:?}"),
-        };
-        let tint = if p.dark { self.page_tint() } else { None };
-        let mut content: Option<egui::Rect> = None;
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(bg).inner_margin(Margin {
-                left: if self.settings.sidebar_visible { 0 } else { 6 },
-                right: 6,
-                top: 0,
-                bottom: 0,
-            }))
-            .show(ui, |ui| {
-                // Panel de contenido con esquinas de 8 px. En playlists y álbumes, degradado del
-                // tono de la portada (plano los primeros 26 px) hasta el fondo de la ventana.
-                let panel = ui.max_rect();
-                content = Some(panel);
-                // Inicio y la página de un artista van sobre el fondo de la ventana con un filo de
-                // 1 px, como en la referencia; la del artista, de borde a borde (su cabecera ocupa
-                // el panel entero).
-                let page_now = self.page().clone();
-                let library = page_now == Page::Library && self.signed_in();
-                let liked = page_now == Page::Liked && self.signed_in();
-                let black = library || liked || matches!(page_now, Page::Artist(_) | Page::Home | Page::Search | Page::Settings);
-                if matches!(page_now, Page::Track(_)) {
-                    // La de una canción, sobre su portada desenfocada (fija: no se desplaza).
-                    self.track_panel = Some(panel);
-                    self.track_view = Some(panel);
-                    self.track_backdrop(ui.painter(), panel, panel, None);
-                } else if black && p.dark {
-                    ui.painter().rect_filled(panel, egui::CornerRadius::same(8), bg);
-                    ui.painter().rect_stroke(panel, egui::CornerRadius::same(8), egui::Stroke::new(1.0, ARTIST_PANEL_EDGE), egui::StrokeKind::Inside);
-                } else {
-                    paint_content_panel(ui.painter(), panel, tint, p.card, bg);
-                }
-                let (pad_l, pad_r, pad_t) = match page_now {
-                    Page::Artist(_) | Page::Track(_) => (0.0, 0.0, 0.0),
-                    Page::Home | Page::Search => (HOME_PAD_LEFT, HOME_PAD_RIGHT, HOME_PAD_TOP),
-                    _ => (CONTENT_PAD_LEFT, CONTENT_PAD_RIGHT, CONTENT_PAD_TOP),
-                };
-                if library {
-                    // La biblioteca lleva su barra fija y desplaza solo lo de debajo.
-                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(panel));
-                    c.set_clip_rect(panel.shrink(1.0));
-                    self.library_panel(&mut c, panel);
-                    return;
-                }
-                if self.search_query.trim().is_empty() {
-                    self.search_shown = false;
-                }
-                if let (Page::Show(id) | Page::Episode(id), true) = (&page_now, self.signed_in() && p.dark) {
-                    // Podcast y episodio: su degradado y su maquetación (podcast.rs).
-                    let id = id.clone();
-                    if matches!(page_now, Page::Show(_)) {
-                        self.podcast_panel(ui, panel, id);
-                    } else {
-                        self.episode_panel(ui, panel, id);
-                    }
-                    return;
-                }
-                if page_now == Page::Search && self.signed_in() && !self.search_shown {
-                    // Buscar sin consulta (o escribiendo, hasta pulsar Intro): búsquedas recientes
-                    // y «Explorar todo» (browse.rs).
-                    self.search_start(ui, panel);
-                    return;
-                }
-                if page_now == Page::Settings {
-                    // Ajustes: título, pestañas que se quedan arriba al bajar y sus tarjetas.
-                    self.settings_panel(ui, panel);
-                    return;
-                }
-                if liked {
-                    // «Canciones que te gustan», igual: su barra fija y la tabla debajo.
-                    let mut c = ui.new_child(egui::UiBuilder::new().max_rect(panel));
-                    c.set_clip_rect(panel.shrink(1.0));
-                    self.liked_panel(&mut c, panel);
-                    return;
-                }
-                let inner = egui::Rect::from_min_max(
-                    egui::pos2(panel.min.x + pad_l, panel.min.y + pad_t),
-                    egui::pos2(panel.max.x - pad_r, panel.max.y),
-                );
-                let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner));
-                c.set_clip_rect(panel.shrink(1.0));
-                let mut area = egui::ScrollArea::vertical().id_salt(page_key).auto_shrink([false, false]);
-                // La página de canción sigue a la letra moviendo el desplazamiento.
-                if matches!(page_now, Page::Track(_)) {
-                    if let Some(off) = self.track_scroll.set.take() {
-                        area = area.vertical_scroll_offset(off);
-                    }
-                }
-                area.show(&mut c, |ui| {
-                        self.page_ui(ui);
-                        ui.add_space(24.0);
-                    });
-            });
-
-        match (self.side, content) {
-            (Some(SideTab::Queue), Some(c)) => self.queue_panel(&ctx, c),
-            (Some(SideTab::Lyrics), Some(c)) => self.lyrics_float(&ctx, c),
-            _ => {}
+        // SpotPlayer: barra de título, biblioteca, cola acoplada, avance y barra de control
+        // (`spotplayer`). Las páginas que aún no tienen su vista nueva se dibujan dentro con
+        // `legacy_page`.
+        let content = Some(self.spotplayer_frame(ui));
+        if let (Some(SideTab::Lyrics), Some(c)) = (self.side, content) {
+            self.lyrics_float(&ctx, c);
         }
         // Encima de la barra del reproductor (no en el miniplayer, que es solo la barra).
         self.playback_error_banner(&ctx);
@@ -9296,4 +9175,99 @@ fn saved_username(paths: &crate::config::Paths) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&text).ok()?;
     let u = v.get("username")?.as_str()?.trim();
     (!u.is_empty()).then(|| u.to_string())
+}
+
+impl App {
+    /// La página central de Nanofy (las que aún no tienen vista de SpotPlayer), en el rectángulo
+    /// que le deja el marco: su panel, su relleno y su desplazamiento, como antes.
+    pub(super) fn legacy_page(&mut self, ui: &mut egui::Ui) {
+        let p = theme::palette(ui.ctx());
+        let bg = p.bg;
+        let page_key = match self.page() {
+            Page::Track(_) => "Track".to_string(),
+            p => format!("{p:?}"),
+        };
+        let tint = if p.dark { self.page_tint() } else { None };
+        // Panel de contenido con esquinas de 8 px. En playlists y álbumes, degradado del
+        // tono de la portada (plano los primeros 26 px) hasta el fondo de la ventana.
+        let panel = ui.max_rect();
+        // Inicio y la página de un artista van sobre el fondo de la ventana con un filo de
+        // 1 px, como en la referencia; la del artista, de borde a borde (su cabecera ocupa
+        // el panel entero).
+        let page_now = self.page().clone();
+        let library = page_now == Page::Library && self.signed_in();
+        let liked = page_now == Page::Liked && self.signed_in();
+        let black = library || liked || matches!(page_now, Page::Artist(_) | Page::Home | Page::Search | Page::Settings);
+        if matches!(page_now, Page::Track(_)) {
+            // La de una canción, sobre su portada desenfocada (fija: no se desplaza).
+            self.track_panel = Some(panel);
+            self.track_view = Some(panel);
+            self.track_backdrop(ui.painter(), panel, panel, None);
+        } else if black && p.dark {
+            ui.painter().rect_filled(panel, egui::CornerRadius::same(8), bg);
+            ui.painter().rect_stroke(panel, egui::CornerRadius::same(8), egui::Stroke::new(1.0, ARTIST_PANEL_EDGE), egui::StrokeKind::Inside);
+        } else {
+            paint_content_panel(ui.painter(), panel, tint, p.card, bg);
+        }
+        let (pad_l, pad_r, pad_t) = match page_now {
+            Page::Artist(_) | Page::Track(_) => (0.0, 0.0, 0.0),
+            Page::Home | Page::Search => (HOME_PAD_LEFT, HOME_PAD_RIGHT, HOME_PAD_TOP),
+            _ => (CONTENT_PAD_LEFT, CONTENT_PAD_RIGHT, CONTENT_PAD_TOP),
+        };
+        if library {
+            // La biblioteca lleva su barra fija y desplaza solo lo de debajo.
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(panel));
+            c.set_clip_rect(panel.shrink(1.0));
+            self.library_panel(&mut c, panel);
+            return;
+        }
+        if self.search_query.trim().is_empty() {
+            self.search_shown = false;
+        }
+        if let (Page::Show(id) | Page::Episode(id), true) = (&page_now, self.signed_in() && p.dark) {
+            // Podcast y episodio: su degradado y su maquetación (podcast.rs).
+            let id = id.clone();
+            if matches!(page_now, Page::Show(_)) {
+                self.podcast_panel(ui, panel, id);
+            } else {
+                self.episode_panel(ui, panel, id);
+            }
+            return;
+        }
+        if page_now == Page::Search && self.signed_in() && !self.search_shown {
+            // Buscar sin consulta (o escribiendo, hasta pulsar Intro): búsquedas recientes
+            // y «Explorar todo» (browse.rs).
+            self.search_start(ui, panel);
+            return;
+        }
+        if page_now == Page::Settings {
+            // Ajustes: título, pestañas que se quedan arriba al bajar y sus tarjetas.
+            self.settings_panel(ui, panel);
+            return;
+        }
+        if liked {
+            // «Canciones que te gustan», igual: su barra fija y la tabla debajo.
+            let mut c = ui.new_child(egui::UiBuilder::new().max_rect(panel));
+            c.set_clip_rect(panel.shrink(1.0));
+            self.liked_panel(&mut c, panel);
+            return;
+        }
+        let inner = egui::Rect::from_min_max(
+            egui::pos2(panel.min.x + pad_l, panel.min.y + pad_t),
+            egui::pos2(panel.max.x - pad_r, panel.max.y),
+        );
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        c.set_clip_rect(panel.shrink(1.0));
+        let mut area = egui::ScrollArea::vertical().id_salt(page_key).auto_shrink([false, false]);
+        // La página de canción sigue a la letra moviendo el desplazamiento.
+        if matches!(page_now, Page::Track(_)) {
+            if let Some(off) = self.track_scroll.set.take() {
+                area = area.vertical_scroll_offset(off);
+            }
+        }
+        area.show(&mut c, |ui| {
+                self.page_ui(ui);
+                ui.add_space(24.0);
+            });
+    }
 }

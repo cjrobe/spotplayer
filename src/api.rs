@@ -948,6 +948,9 @@ impl Api {
     /// inicio de sesión (`Cmd::Login`). El resultado llega como el de `Req::WebConnect`, salvo si
     /// la cancela la interfaz (`WebChain::cancel`), que ya lo sabe.
     pub fn begin_web_chain(&self, open: bool) -> Result<WebChain, String> {
+        if crate::fake::enabled() {
+            return Err("no disponible en el modo de prueba".to_string());
+        }
         let pending = self.web.prepare_connect()?;
         let chain = pending.handle();
         let web = self.web.clone();
@@ -986,6 +989,12 @@ impl Api {
     }
 
     pub fn send(&self, req: Req) {
+        // `--fake`: todo por los carriles comunes, que contestan del catálogo de muestra
+        // (`Client::exec`); letras y géneros tampoco salen a la red.
+        if crate::fake::enabled() {
+            let _ = self.tx.send(req);
+            return;
+        }
         // Géneros de «Canciones que te gustan»: su propio hilo, uno a la vez (si ya hay uno, la
         // interfaz vuelve a pedir al acabar si quedó algo nuevo).
         if let Req::LikedGenres { songs } = req {
@@ -1057,7 +1066,8 @@ impl Api {
 
     /// `true` si la Web API usa la app de desarrollador del usuario.
     pub fn web_configured(&self) -> bool {
-        self.web.configured()
+        // En `--fake` la Web API es el catálogo de muestra: no hay nada que autorizar.
+        crate::fake::enabled() || self.web.configured()
     }
 
     /// `true` si el usuario ha conectado además su propia app para lecturas rápidas.
@@ -3477,6 +3487,9 @@ impl Client {
     }
 
     fn exec(&self, req: &Req, ui: &UiTx) -> Result<Resp, String> {
+        if crate::fake::enabled() {
+            return crate::fake::exec(req);
+        }
         match req {
             Req::Me => Ok(Resp::Me(self.get_json(&format!("{BASE}/me"))?)),
             Req::Playlists => match self.library_via_rootlist() {

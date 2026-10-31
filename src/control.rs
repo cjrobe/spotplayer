@@ -15,6 +15,8 @@ use crate::bus::{Msg, UiTx};
 pub struct ControlReq {
     pub cmd: serde_json::Value,
     pub reply: mpsc::Sender<serde_json::Value>,
+    /// Llegada por el socket: de aquí a pintado mide `crate::perf`.
+    pub at: std::time::Instant,
 }
 
 pub fn start(port: u16, ui: UiTx) {
@@ -70,7 +72,10 @@ fn serve(stream: TcpStream, ui: UiTx) {
         let reply = match serde_json::from_str::<serde_json::Value>(&line) {
             Ok(cmd) => {
                 let (tx, rx) = mpsc::channel();
-                ui.send(Msg::Control(ControlReq { cmd, reply: tx }));
+                // Antes de despertar a la interfaz: el fotograma que la atiende ya va sin el
+                // límite de reposo, como tras un clic (ver `crate::perf::control_recent`).
+                crate::perf::control_arrived();
+                ui.send(Msg::Control(ControlReq { cmd, reply: tx, at: std::time::Instant::now() }));
                 match rx.recv_timeout(Duration::from_secs(20)) {
                     Ok(v) => v,
                     Err(_) => serde_json::json!({"ok": false, "error": "la interfaz no respondió en 20 s"}),

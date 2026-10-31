@@ -18,6 +18,10 @@ use std::time::{Duration, Instant};
 use crate::bus::{Msg, UiTx};
 use crate::i18n::t;
 
+/// SpotPlayer es un fork: las releases de Nanofy no son suyas y no debe consultarlas ni
+/// instalarlas. Apagado, no hay consulta ni instalación al arrancar.
+pub const ENABLED: bool = false;
+
 /// Repositorio del que se leen las releases.
 pub const REPO: &str = "ElRobaMichis/nanofy";
 /// Página de releases (enlace de respaldo si no hay zip para esta plataforma).
@@ -1593,6 +1597,9 @@ pub enum Launch {
 /// la ventana que se cerró para actualizar (`--wait-pid`), vuelve a la versión anterior si esta
 /// no llega a arrancar e instala la versión que quedó preparada.
 pub fn on_launch() -> Launch {
+    if !ENABLED {
+        return Launch::Continue { notice: None };
+    }
     let Some(target) = target_exe() else {
         return Launch::Continue { notice: None };
     };

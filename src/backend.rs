@@ -653,7 +653,12 @@ impl Backend {
         let (tx, rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::default());
         let handle = rt.handle().clone();
-        rt.spawn(run(rx, tx.clone(), ui, shared.clone(), paths, settings));
+        if crate::fake::enabled() {
+            // `--fake`: reproductor simulado, sin librespot ni sesión.
+            rt.spawn(crate::fake::player(rx, ui));
+        } else {
+            rt.spawn(run(rx, tx.clone(), ui, shared.clone(), paths, settings));
+        }
         Self {
             tx,
             handle,

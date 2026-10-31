@@ -8,7 +8,7 @@ use egui::{pos2, vec2, Align, Color32, CornerRadius, Label, Layout, Rect, RichTe
 
 use super::icons::{self, Icon};
 use super::player_menu::{Anchor, SongMenu};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::{Action, App, Page, PlayTarget, ROW_H};
 use crate::i18n::t;
 use crate::model::*;
@@ -406,14 +406,14 @@ impl App {
                 }
             }
             CardKind::Liked => {
-                ui.painter().rect_filled(cover, CornerRadius::same(8), theme::GREEN_DARK);
-                icons::paint(ui.painter(), cover.shrink(CARD_COVER * 0.28), GREEN, Icon::HeartFilled);
+                ui.painter().rect_filled(cover, CornerRadius::same(8), theme::ACCENT_DIM);
+                icons::paint(ui.painter(), cover.shrink(CARD_COVER * 0.28), ACCENT, Icon::HeartFilled);
             }
         }
         if info.pinned {
             let c = pos2(cover.max.x - 14.0, cover.min.y + 14.0);
             ui.painter().circle_filled(c, 14.0, p.card.gamma_multiply(0.95));
-            icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), GREEN, Icon::PinFilled);
+            icons::paint(ui.painter(), Rect::from_center_size(c, vec2(16.0, 16.0)), ACCENT, Icon::PinFilled);
         }
         // Textos
         let count_w = info.count.map(|_| 36.0).unwrap_or(0.0);
@@ -423,7 +423,7 @@ impl App {
         if let Some(n) = info.count {
             let count_rect = Rect::from_min_size(pos2(title_rect.max.x, title_rect.min.y), vec2(count_w, 20.0));
             let mut k = child_in(ui, count_rect, Layout::right_to_left(Align::Center));
-            let color = if info.kind == CardKind::Liked { GREEN } else { p.weak };
+            let color = if info.kind == CardKind::Liked { ACCENT } else { p.weak };
             k.label(RichText::new(n.to_string()).small().color(color));
         }
         let sub_rect = Rect::from_min_size(pos2(cover.min.x, title_rect.max.y + 2.0), vec2(CARD_COVER, 36.0));
@@ -479,7 +479,7 @@ impl App {
         let p = theme::palette(ui.ctx());
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            if icons::round_button(ui, Icon::Play, 44.0, GREEN, Color32::BLACK)
+            if icons::round_button(ui, Icon::Play, 44.0, ACCENT, theme::ON_ACCENT)
                 .on_hover_text(t("Reproducir"))
                 .clicked()
             {
@@ -582,7 +582,7 @@ impl App {
         let id = ui.id().with(("collection_bar", list_id));
         let play = Rect::from_center_size(pos2(bar.min.x + 21.0, cy), vec2(44.0, 44.0));
         let mut c = child_in(ui, play, Layout::left_to_right(Align::Center));
-        if icons::round_button(&mut c, Icon::Play, 44.0, GREEN, Color32::BLACK).on_hover_text(t("Reproducir")).clicked() && !all.is_empty() {
+        if icons::round_button(&mut c, Icon::Play, 44.0, ACCENT, theme::ON_ACCENT).on_hover_text(t("Reproducir")).clicked() && !all.is_empty() {
             self.actions.push(Action::Play(target(false)));
         }
         // Huecos de los botones, de izquierda a derecha.
@@ -604,7 +604,7 @@ impl App {
         let all_dl = ids().next().is_some() && ids().all(|i| self.downloaded.contains(i));
         let busy = !self.downloading.is_empty() && ids().any(|i| self.downloading.contains(i));
         let (icon, color, tip) = if all_dl {
-            (Icon::Download, GREEN, t("Descargado (en la caché de audio)"))
+            (Icon::Download, ACCENT, t("Descargado (en la caché de audio)"))
         } else if busy {
             (Icon::Hourglass, ink.dim, t("Descargando…"))
         } else {
@@ -632,7 +632,7 @@ impl App {
         }
         // Lupa a la derecha; el campo de búsqueda se abre a su izquierda.
         let lupa = pos2(bar.max.x - 23.0, cy - 2.0);
-        let color = if self.album_search_open { GREEN } else { ink.dim };
+        let color = if self.album_search_open { ACCENT } else { ink.dim };
         if Self::slot_button(ui, id.with("search"), lupa, Icon::Search, 31.0, color).on_hover_text(t("Buscar en esta lista")).clicked() {
             self.album_search_open = !self.album_search_open;
             self.album_search_focus = self.album_search_open;
@@ -677,14 +677,14 @@ impl App {
         let uris: Vec<String> = sel.iter().map(|t| t.uri.clone()).collect();
         let all_liked = !ids.is_empty() && ids.iter().all(|i| self.liked_set.contains(i));
         egui::Frame::new()
-            .fill(GREEN.gamma_multiply(0.14))
+            .fill(ACCENT.gamma_multiply(0.14))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(egui::Margin::symmetric(10, 5))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    let (icon, color) = if all_liked { (Icon::HeartFilled, GREEN) } else { (Icon::Heart, p.text) };
+                    let (icon, color) = if all_liked { (Icon::HeartFilled, ACCENT) } else { (Icon::Heart, p.text) };
                     if icons::button(ui, icon, 34.0, color)
                         .on_hover_text(if all_liked { t("Quitar de Me gusta") } else { t("Añadir a Me gusta") })
                         .clicked()
@@ -729,7 +729,7 @@ impl App {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
-                        if icons::round_button(ui, Icon::Minus, 26.0, GREEN, Color32::BLACK).on_hover_text(t("Deseleccionar todo")).clicked() {
+                        if icons::round_button(ui, Icon::Minus, 26.0, ACCENT, theme::ON_ACCENT).on_hover_text(t("Deseleccionar todo")).clicked() {
                             self.sel.clear();
                         }
                         ui.label(RichText::new(tr!("{} seleccionadas", uris.len())).small().color(p.weak));
@@ -796,10 +796,10 @@ impl App {
         let galley = galley_truncated(ui.painter(), text, theme::regular(14.0), p.text, w - 60.0 - pad);
         ui.painter().galley(pos2(rect.min.x + pad, rect.center().y - galley.size().y / 2.0), galley, p.text);
         let track = Rect::from_center_size(pos2(rect.max.x - 26.0, rect.center().y), vec2(40.0, 22.0));
-        let fill = p.hover.lerp_to_gamma(GREEN, t);
+        let fill = p.hover.lerp_to_gamma(ACCENT, t);
         ui.painter().rect_filled(track, CornerRadius::same(11), fill);
         let kx = track.min.x + 11.0 + 18.0 * t;
-        ui.painter().circle_filled(pos2(kx, track.center().y), 8.0, if *on { Color32::BLACK } else { p.text });
+        ui.painter().circle_filled(pos2(kx, track.center().y), 8.0, if *on { theme::ON_ACCENT } else { p.text });
         changed
     }
 
@@ -977,11 +977,11 @@ impl App {
             if !narrow {
                 let r = Rect::from_x_y_ranges(num_x..=num_x + num_w, y_range.clone());
                 if is_now {
-                    icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(14.0, 14.0)), GREEN, Icon::Play);
+                    icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(14.0, 14.0)), ACCENT, Icon::Play);
                 } else if hov {
                     // El número se convierte en un botón de reproducir verde.
                     let pr = ui.interact(Rect::from_center_size(r.center(), vec2(26.0, 26.0)), id.with("play"), Sense::click());
-                    icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(14.0, 14.0)), GREEN, Icon::Play);
+                    icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(14.0, 14.0)), ACCENT, Icon::Play);
                     if pr.hovered() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
@@ -1016,7 +1016,7 @@ impl App {
                 // Una que seguro no puede sonar se ve apagada (como una oculta), pero se puede
                 // pulsar igual: es solo un aviso, quien decide es el reproductor.
                 let unplayable = t.is_playable == Some(false);
-                let color = if is_now { GREEN } else if hidden || unplayable { p.faint } else { p.text };
+                let color = if is_now { ACCENT } else if hidden || unplayable { p.faint } else { p.text };
                 c.add(Label::new(RichText::new(&t.name).font(theme::regular(14.0)).color(color)).truncate());
                 if narrow {
                     let names = t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ");
@@ -1088,8 +1088,8 @@ impl App {
                 if opts.select && (hov || is_sel) {
                     let cr = ui.interact(circle, id.with("sel"), Sense::click());
                     if is_sel {
-                        ui.painter().circle_filled(circle.center(), 9.0, GREEN);
-                        icons::paint(ui.painter(), Rect::from_center_size(circle.center(), vec2(11.0, 11.0)), Color32::BLACK, Icon::Check);
+                        ui.painter().circle_filled(circle.center(), 9.0, ACCENT);
+                        icons::paint(ui.painter(), Rect::from_center_size(circle.center(), vec2(11.0, 11.0)), theme::ON_ACCENT, Icon::Check);
                     } else {
                         let col = if cr.hovered() { p.text } else { p.weak };
                         ui.painter().circle_stroke(circle.center(), 9.0, Stroke::new(1.5, col));
@@ -1117,7 +1117,7 @@ impl App {
                 if let Some(tid) = &t.id {
                     // El corazón se ve siempre: verde relleno con Me gusta, solo contorno si no.
                     let liked = self.liked_set.contains(tid);
-                    let (icon, color) = if liked { (Icon::HeartFilled, GREEN) } else { (Icon::Heart, p.weak) };
+                    let (icon, color) = if liked { (Icon::HeartFilled, ACCENT) } else { (Icon::Heart, p.weak) };
                     if icons::button(&mut c, icon, 28.0, color).clicked() {
                         self.actions.push(Action::Like(tid.clone(), !liked));
                     }
@@ -1128,7 +1128,7 @@ impl App {
                         let dl = self.downloaded.contains(tid);
                         let busy = self.downloading.contains(tid);
                         let (icon, color, tip) = if dl {
-                            (Icon::Download, GREEN, crate::i18n::t("Descargada (en la caché de audio)"))
+                            (Icon::Download, ACCENT, crate::i18n::t("Descargada (en la caché de audio)"))
                         } else if busy {
                             (Icon::Hourglass, p.weak, crate::i18n::t("Descargando…"))
                         } else {
@@ -1164,7 +1164,7 @@ impl App {
                 c.spacing_mut().item_spacing.x = 2.0;
                 if let Some(id) = &t.id {
                     let liked = self.liked_set.contains(id);
-                    let (icon, color) = if liked { (Icon::HeartFilled, GREEN) } else { (Icon::Heart, p.weak) };
+                    let (icon, color) = if liked { (Icon::HeartFilled, ACCENT) } else { (Icon::Heart, p.weak) };
                     if icons::button(&mut c, icon, 28.0, color).clicked() {
                         self.actions.push(Action::Like(id.clone(), !liked));
                     }
@@ -1283,7 +1283,7 @@ impl App {
             // Número, o reproducir al pasar el ratón (verde: la que suena)
             let num_c = pos2(left + cols.num_c, cy);
             if is_now || hov {
-                let color = if is_now { GREEN } else { ink.strong };
+                let color = if is_now { ACCENT } else { ink.strong };
                 icons::paint(ui.painter(), Rect::from_center_size(num_c, vec2(16.0, 16.0)), color, Icon::Play);
                 if hov {
                     let pr = ui.interact(Rect::from_center_size(num_c, vec2(30.0, 30.0)), id.with("play"), Sense::click());
@@ -1314,7 +1314,7 @@ impl App {
                 // Una que seguro no puede sonar se ve apagada (como una oculta), pero se puede
                 // pulsar igual: es solo un aviso, quien decide es el reproductor.
                 let unplayable = t.is_playable == Some(false);
-                let color = if is_now { GREEN } else if hidden || unplayable { ink.dim } else { ink.strong };
+                let color = if is_now { ACCENT } else if hidden || unplayable { ink.dim } else { ink.strong };
                 let x = left + cols.title_x;
                 let g = galley_truncated(ui.painter(), &t.name, title_font.clone(), color, cols.title_w);
                 text_on_baseline(ui.painter(), pos2(x, y + 30.0), g, color);
@@ -1352,7 +1352,7 @@ impl App {
             if let Some(tid) = &t.id {
                 // El corazón se ve siempre: verde relleno con Me gusta, solo contorno si no.
                 let liked = self.liked_set.contains(tid);
-                let (icon, color) = if liked { (Icon::HeartFilled, GREEN) } else { (Icon::Heart, ink.dim) };
+                let (icon, color) = if liked { (Icon::HeartFilled, ACCENT) } else { (Icon::Heart, ink.dim) };
                 let tip = if liked { crate::i18n::t("Quitar de Me gusta") } else { crate::i18n::t("Me gusta") };
                 // El dibujo del corazón queda algo alto en su cuadro: en la referencia va centrado.
                 if Self::slot_button(ui, id.with("like"), pos2(left + cols.heart_c - 1.0, cy + 1.5), icon, TABLE_HEART, color).on_hover_text(tip).clicked() {
@@ -1377,7 +1377,7 @@ impl App {
                         let dl = self.downloaded.contains(tid);
                         let busy = self.downloading.contains(tid);
                         let (icon, color, tip) = if dl {
-                            (Icon::Download, GREEN, crate::i18n::t("Descargada (en la caché de audio)"))
+                            (Icon::Download, ACCENT, crate::i18n::t("Descargada (en la caché de audio)"))
                         } else if busy {
                             (Icon::Hourglass, ink.dim, crate::i18n::t("Descargando…"))
                         } else {
@@ -1413,8 +1413,8 @@ impl App {
                 let circle = Rect::from_center_size(pos2(left + w - 16.0, cy), vec2(28.0, 28.0));
                 let cr = ui.interact(circle, id.with("sel"), Sense::click());
                 if is_sel {
-                    ui.painter().circle_filled(circle.center(), 9.0, GREEN);
-                    icons::paint(ui.painter(), Rect::from_center_size(circle.center(), vec2(11.0, 11.0)), Color32::BLACK, Icon::Check);
+                    ui.painter().circle_filled(circle.center(), 9.0, ACCENT);
+                    icons::paint(ui.painter(), Rect::from_center_size(circle.center(), vec2(11.0, 11.0)), theme::ON_ACCENT, Icon::Check);
                 } else {
                     let col = if cr.hovered() { ink.strong } else { ink.dim };
                     ui.painter().circle_stroke(circle.center(), 9.0, Stroke::new(1.5, col));

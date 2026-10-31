@@ -14,7 +14,7 @@ use std::time::Duration;
 use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke};
 
 use super::icons::{self, Icon};
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{galley_truncated, text_on_baseline, uri_to_link};
 use super::{Action, App, PlayState};
 use crate::i18n::t;
@@ -228,7 +228,7 @@ impl App {
         let r = ui
             .interact(Rect::from_center_size(pos2(sc.x - 2.0, sc.y + 2.0), vec2(34.0, 38.0)), egui::Id::new("lyrics_sync"), Sense::click())
             .on_hover_text(if on { t("La letra sigue a la canción (pulsa para moverte libremente)") } else { t("Seguir la canción") });
-        let base = if on { GREEN } else { ink.icon };
+        let base = if on { ACCENT } else { ink.icon };
         let color = if r.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             base.lerp_to_gamma(Color32::WHITE, 0.3)

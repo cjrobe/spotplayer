@@ -1177,7 +1177,7 @@ impl App {
                 painter.rect_filled(track, CornerRadius::same(13), if dark { Color32::from_gray(17) } else { p.card2 });
                 let t = ui.ctx().animate_bool_with_time(egui::Id::new("library_group_knob"), grouped, 0.12);
                 let kx = GM_KNOB_OFF + (GM_KNOB_ON - GM_KNOB_OFF) * t;
-                let knob = if grouped { theme::GREEN } else if dark { Color32::from_gray(53) } else { p.faint };
+                let knob = if grouped { theme::ACCENT } else if dark { Color32::from_gray(53) } else { p.faint };
                 painter.circle_filled(at(kx, GM_KNOB_Y), GM_KNOB_R, knob);
                 if r.clicked() {
                     toggle = true;

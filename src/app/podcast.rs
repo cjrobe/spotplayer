@@ -10,7 +10,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke};
 
 use super::icons::{self, Icon};
 use super::library_masks as lm;
-use super::theme::{self, GREEN};
+use super::theme::{self, ACCENT};
 use super::widgets::{galley_truncated, text_on_baseline};
 use super::{Action, App, Page, PlayTarget};
 use crate::api::Req;
@@ -229,7 +229,7 @@ impl App {
     fn pod_icon(&mut self, ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, c: egui::Pos2, side: f32, icon: Icon, active: bool, tip: &str) -> egui::Response {
         let r = ui.interact(Rect::from_center_size(c, vec2(side + 12.0, side + 12.0)), ui.id().with(id), Sense::click()).on_hover_text(tip);
         let color = if active {
-            GREEN
+            ACCENT
         } else if r.hovered() {
             Color32::WHITE
         } else {
@@ -245,9 +245,9 @@ impl App {
     /// Botón verde de reproducir de `d` de diámetro.
     fn pod_play(&mut self, ui: &mut egui::Ui, id: impl std::hash::Hash + std::fmt::Debug, c: egui::Pos2, d: f32, playing: bool) -> egui::Response {
         let r = ui.interact(Rect::from_center_size(c, vec2(d, d)), ui.id().with(id), Sense::click()).on_hover_text(if playing { t("Pausar") } else { t("Reproducir") });
-        let fill = if r.hovered() { GREEN.lerp_to_gamma(Color32::WHITE, 0.12) } else { GREEN };
+        let fill = if r.hovered() { theme::hover_lift(ACCENT) } else { ACCENT };
         ui.painter().circle_filled(c, d / 2.0, fill);
-        icons::paint_side(ui.painter(), c, d * 0.42, Color32::BLACK, if playing { Icon::Pause } else { Icon::Play });
+        icons::paint_side(ui.painter(), c, d * 0.42, theme::ON_ACCENT, if playing { Icon::Pause } else { Icon::Play });
         if r.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -498,7 +498,7 @@ impl App {
         let lupa_right = col_right - 9.7;
         let lupa_c = pos2(lupa_right - 11.2, y - 1.0);
         let lr = ui.interact(Rect::from_center_size(lupa_c, vec2(34.0, 34.0)), ui.id().with("ep_search"), Sense::click()).on_hover_text(t("Buscar episodio"));
-        let lcol = if self.album_search_open { GREEN } else if lr.hovered() { Color32::WHITE } else { WEAK };
+        let lcol = if self.album_search_open { ACCENT } else if lr.hovered() { Color32::WHITE } else { WEAK };
         super::library::paint_lib_mask(&painter, "pod-search", &lm::SEARCH, lupa_c, lcol);
         if lr.clicked() {
             self.album_search_open = !self.album_search_open;

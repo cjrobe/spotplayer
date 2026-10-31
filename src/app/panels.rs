@@ -5,7 +5,7 @@ use egui::{vec2, Align, Button, Color32, Label, Layout, RichText, Sense};
 
 use super::icons::{self, Icon};
 use super::theme;
-use super::{pick_image_file, Action, App, ERROR_RED, GREEN};
+use super::{pick_image_file, Action, App, ERROR_RED, ACCENT};
 use crate::api::Req;
 use crate::i18n::t;
 use crate::model::*;
@@ -56,7 +56,7 @@ impl App {
                     ui.set_width(340.0);
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                        icons::paint(ui.painter(), r, GREEN, Icon::Download);
+                        icons::paint(ui.painter(), r, ACCENT, Icon::Download);
                         ui.add_space(4.0);
                         ui.label(RichText::new(&view.title).font(theme::bold(15.0)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -81,20 +81,20 @@ impl App {
                     if let Some((frac, text)) = &view.progress {
                         ui.add_space(10.0);
                         // Sin el tamaño de la release no hay fracción: la barra solo late.
-                        ui.add(egui::ProgressBar::new(frac.unwrap_or(0.0)).desired_height(6.0).fill(GREEN).animate(frac.is_none()));
+                        ui.add(egui::ProgressBar::new(frac.unwrap_or(0.0)).desired_height(6.0).fill(ACCENT).animate(frac.is_none()));
                         ui.add_space(4.0);
                         ui.label(RichText::new(text).small().color(p.text));
                     }
                     if let Some(text) = &view.spinner {
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {
-                            ui.add(egui::Spinner::new().size(16.0).color(GREEN));
+                            ui.add(egui::Spinner::new().size(16.0).color(ACCENT));
                             ui.label(RichText::new(text).color(p.text));
                         });
                     }
                     if let Some((text, red)) = &view.message {
                         ui.add_space(8.0);
-                        ui.add(Label::new(RichText::new(text).small().color(if *red { theme::RED } else { p.text })).wrap());
+                        ui.add(Label::new(RichText::new(text).small().color(if *red { theme::DANGER } else { p.text })).wrap());
                     }
                     if let Some(detail) = &view.detail {
                         ui.add_space(2.0);
@@ -152,11 +152,11 @@ impl App {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::RIGHT_TOP, vec2(-18.0, 58.0))
             .show(ctx, |ui| {
-                Self::dialog_frame(ctx).stroke(egui::Stroke::new(1.0, theme::RED)).show(ui, |ui| {
+                Self::dialog_frame(ctx).stroke(egui::Stroke::new(1.0, theme::DANGER)).show(ui, |ui| {
                     ui.set_width(340.0);
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                        icons::paint(ui.painter(), r, theme::RED, Icon::Download);
+                        icons::paint(ui.painter(), r, theme::DANGER, Icon::Download);
                         ui.add_space(4.0);
                         ui.label(RichText::new(t("No se pudo actualizar")).font(theme::bold(15.0)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -166,7 +166,7 @@ impl App {
                         });
                     });
                     ui.add_space(6.0);
-                    ui.add(Label::new(RichText::new(&msg).small().color(theme::RED)).wrap());
+                    ui.add(Label::new(RichText::new(&msg).small().color(theme::DANGER)).wrap());
                     ui.add_space(12.0);
                     if Self::primary_button(ui, t("Reintentar"), !self.update_busy).clicked() {
                         action = Some(UpdAction::Recheck);
@@ -227,7 +227,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let (r, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
-                        icons::paint(ui.painter(), r, GREEN, Icon::Check);
+                        icons::paint(ui.painter(), r, ACCENT, Icon::Check);
                         ui.label(RichText::new(tr!("Nanofy se actualizó a la {}", version)).font(theme::bold(14.0)));
                         if Self::secondary_button(ui, t("Ver novedades"), true).clicked() {
                             action = Some(1);
@@ -494,8 +494,8 @@ impl App {
 
     /// Botón principal (verde) y secundario (gris), en píldora y con cursor de mano.
     pub(super) fn primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
-        let b = Button::new(RichText::new(text).color(Color32::BLACK).strong())
-            .fill(GREEN)
+        let b = Button::new(RichText::new(text).color(theme::ON_ACCENT).strong())
+            .fill(ACCENT)
             .corner_radius(egui::CornerRadius::same(18))
             .min_size(vec2(110.0, 36.0));
         let r = ui.add_enabled(enabled, b);
@@ -556,7 +556,7 @@ impl App {
                     Some(jam) => {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                            icons::paint(ui.painter(), r, GREEN, Icon::People);
+                            icons::paint(ui.painter(), r, ACCENT, Icon::People);
                             ui.label(RichText::new(if jam.is_owner { t("Estás en un Jam que has creado tú") } else { t("Estás en un Jam") }).strong());
                         });
                         ui.add_space(12.0);

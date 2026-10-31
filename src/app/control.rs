@@ -147,6 +147,50 @@ impl App {
             // El pid deja al runner seguir a la versión que abre una actualización (al reiniciar o
             // al instalarse al abrir): es otro proceso, no un hijo suyo, en el mismo puerto.
             "ping" => json!({"ok": true, "version": crate::update::current_version(), "pid": std::process::id()}),
+            // Medidas del script de rendimiento y capturas para comparar con las maquetas (ver
+            // `crate::perf`).
+            "perf_start" => {
+                crate::perf::start();
+                json!({"ok": true})
+            }
+            "perf_stop" => match crate::perf::stop() {
+                Some(log) => json!({"ok": true, "frames": log.frames, "input_ms": log.input_ms}),
+                None => err("perf_start no se había pedido"),
+            },
+            // Ratón simulado, en puntos lógicos: entra por la misma puerta que el de la ventana.
+            "pointer" | "button" | "wheel" => {
+                let (Some(x), Some(y)) = (n(cmd, "x"), n(cmd, "y")) else {
+                    return err("faltan x e y");
+                };
+                let pos = egui::pos2(x as f32, y as f32);
+                let mut events = vec![egui::Event::PointerMoved(pos)];
+                match op {
+                    "button" => events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: cmd.get("pressed").and_then(|v| v.as_bool()).unwrap_or(true),
+                        modifiers: Default::default(),
+                    }),
+                    "wheel" => events.push(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Line,
+                        delta: egui::vec2(0.0, n(cmd, "lines").unwrap_or(-1) as f32),
+                        phase: egui::TouchPhase::Move,
+                        modifiers: Default::default(),
+                    }),
+                    _ => {}
+                }
+                crate::perf::inject(events);
+                ctx.request_repaint();
+                ok()
+            }
+            "screenshot" => match s(cmd, "path") {
+                Some(path) => {
+                    crate::perf::request_shot(std::path::PathBuf::from(path));
+                    ctx.request_repaint();
+                    json!({"ok": true})
+                }
+                None => err("falta path"),
+            },
 
             // ------------------------------------------------------------ navegación
             "go" => match s(cmd, "page").and_then(parse_page) {
