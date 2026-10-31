@@ -2194,10 +2194,10 @@ impl App {
         self.selected = None;
         match page {
             Page::Home => self.active = ActiveTab::Home,
-            Page::Search => {
-                self.active = ActiveTab::Search;
-                self.focus_search = true;
-            }
+            // SpotPlayer: the search field sits in the title bar on every page, so arriving at the
+            // results doesn't take the keyboard; the results page is a step in the main view's
+            // history, so Back leaves it (it was Nanofy's fixed Search tab).
+            Page::Search => self.go_main_push(Page::Search),
             page => {
                 if let ActiveTab::Tab(i) = self.active {
                     if let Some(t) = self.tabs.get_mut(i) {
@@ -8604,6 +8604,10 @@ impl App {
     pub fn run_search(&mut self) {
         let q = self.search_query.trim().to_string();
         self.search_shown = !q.is_empty();
+        // SpotPlayer: the results page shows this query (a pasted link opens instead).
+        if !q.is_empty() && !q.contains("open.spotify.com/") && !q.starts_with("spotify:") {
+            self.sp.search.show_results(&q);
+        }
         self.search_for(q);
     }
 
@@ -8913,12 +8917,9 @@ impl App {
     pub(crate) fn run_shortcut(&mut self, a: Shortcut, ctx: &egui::Context) {
         match a {
             Shortcut::Quit => self.close_window(ctx),
-            // Desde cualquier página abre Búsqueda con el cursor en la caja. go() ya enfoca al
-            // cambiar de página, pero vuelve sin hacer nada si Búsqueda ya está abierta.
-            Shortcut::Search => {
-                self.focus_search = true;
-                self.go(Page::Search);
-            }
+            // SpotPlayer: the search field is in the title bar on every page; the shortcut puts
+            // the cursor in it where you are.
+            Shortcut::Search => self.focus_search = true,
             Shortcut::Next => self.next(),
             Shortcut::Prev => self.prev(),
             Shortcut::VolUp => self.volume_by(5),

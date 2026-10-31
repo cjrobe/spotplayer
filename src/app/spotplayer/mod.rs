@@ -6,7 +6,8 @@
 //! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
-//! and an artist's page (`artists.rs`). Pages
+//! and an artist's page (`artists.rs`), search results (`search.rs`, which also draws the title
+//! bar's search field and its dropdown). Pages
 //! without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
 //! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
@@ -16,6 +17,7 @@ mod connect;
 mod dock;
 pub mod icons;
 mod playlist;
+mod search;
 mod transport;
 
 use std::collections::HashSet;
@@ -42,6 +44,8 @@ pub enum Focus {
     #[default]
     Page,
     Dock,
+    /// The search dropdown is open: the page and the queue keep their selections in gray.
+    Search,
 }
 
 #[derive(Default)]
@@ -54,6 +58,7 @@ pub struct State {
     pub albums: albums::AlbumsState,
     pub playlist: playlist::PlaylistState,
     pub artists: artists::ArtistsState,
+    pub search: search::SearchState,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,
@@ -107,6 +112,56 @@ pub(super) fn text_end(p: &Painter, right: f32, base: f32, s: &str, font: FontId
     let galley = p.layout_no_wrap(s.to_string(), font, color);
     let w = galley.size().x;
     super::widgets::text_on_baseline(p, pos2(right - w, base), galley, color)
+}
+
+/// Like `text`, with the part that matches `query` (case-insensitive, its first occurrence) in
+/// bold, as search suggestions and results show what matched.
+pub(super) fn text_match(p: &Painter, x: f32, base: f32, s: &str, query: &str, size: f32, color: Color32, max_w: f32) -> Rect {
+    let Some((a, b)) = match_range(s, query) else {
+        return text(p, x, base, s, regular(size), color, max_w);
+    };
+    let mut job = LayoutJob::default();
+    for (part, font) in [(&s[..a], regular(size)), (&s[a..b], theme::bold(size)), (&s[b..], regular(size))] {
+        if !part.is_empty() {
+            job.append(part, 0.0, egui::TextFormat { font_id: font, color, ..Default::default() });
+        }
+    }
+    job.wrap = TextWrapping::truncate_at_width(max_w.max(1.0));
+    let galley = p.layout_job(job);
+    super::widgets::text_on_baseline(p, pos2(x, base), galley, color)
+}
+
+/// Byte range of the first case-insensitive occurrence of `query` (trimmed) in `s`.
+pub(super) fn match_range(s: &str, query: &str) -> Option<(usize, usize)> {
+    let q: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    if q.is_empty() {
+        return None;
+    }
+    for (start, _) in s.char_indices() {
+        let mut k = 0;
+        let mut end = start;
+        for (i, c) in s[start..].char_indices() {
+            for lc in c.to_lowercase() {
+                if k < q.len() && lc == q[k] {
+                    k += 1;
+                } else {
+                    k = usize::MAX;
+                    break;
+                }
+            }
+            if k == usize::MAX {
+                break;
+            }
+            if k == q.len() {
+                end = start + i + c.len_utf8();
+                break;
+            }
+        }
+        if k == q.len() {
+            return Some((start, end));
+        }
+    }
+    None
 }
 
 pub(super) fn text_width(p: &Painter, s: &str, font: FontId) -> f32 {
@@ -193,12 +248,15 @@ impl App {
                     self.sp_playlist(ui, rect);
                 } else if matches!(self.page(), Page::Artists | Page::Artist(_)) && self.signed_in() {
                     self.sp_artists(ui, rect);
+                } else if self.page() == &Page::Search && self.signed_in() {
+                    self.sp_search_page(ui, rect);
                 } else {
                     self.legacy_page(ui);
                 }
                 rect
             })
             .inner;
+        self.sp_search_dropdown(ui.ctx());
         self.sp_app_menu(ui.ctx());
         self.sp_window_edges(ui.ctx());
         page
@@ -298,47 +356,6 @@ impl App {
             Page::Show(id) | Page::Episode(id) => self.shows.get(id).map(|s| s.0.name.clone()).unwrap_or_else(|| "Podcast".into()),
             Page::Browse(_) => "Browse".into(),
             Page::User(_) => "Profile".into(),
-        }
-    }
-
-    fn sp_search_field(&mut self, ui: &mut Ui, field: Rect) {
-        let p = ui.painter().clone();
-        let id = Id::new(super::SEARCH_ID);
-        let focused = ui.ctx().memory(|m| m.has_focus(id));
-        p.rect_filled(field, CornerRadius::same(3), sp::SEARCH_FIELD);
-        if focused {
-            p.rect_stroke(field, CornerRadius::same(3), egui::Stroke::new(1.0, sp::SEARCH_FIELD_FOCUS), egui::StrokeKind::Inside);
-        }
-        let inner = Rect::from_min_max(pos2(field.min.x + 10.0, field.min.y + 2.0), pos2(field.max.x - 28.0, field.max.y - 2.0));
-        let edit = egui::TextEdit::singleline(&mut self.search_query)
-            .id(id)
-            .frame(egui::Frame::NONE)
-            .font(regular(12.5))
-            .text_color(sp::TEXT)
-            .hint_text(egui::RichText::new("Search songs, albums, artists").color(sp::TEXT_TERTIARY))
-            .vertical_align(egui::Align::Center)
-            .desired_width(inner.width());
-        let resp = ui.put(inner, edit);
-        if self.focus_search {
-            resp.request_focus();
-            self.focus_search = false;
-        }
-        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.search_query.trim().is_empty() {
-            if self.page() != &Page::Search {
-                self.go(Page::Search);
-            }
-            self.run_search();
-        }
-        let icon_c = pos2(field.max.x - 16.0, field.center().y);
-        if self.search_query.is_empty() {
-            icons::paint(&p, Icon::Search, icon_c, 0.85, sp::ICON_DIM);
-        } else {
-            let x = ui.interact(Rect::from_center_size(icon_c, vec2(20.0, 20.0)), Id::new("sp_search_clear"), Sense::click());
-            hand(&x);
-            icons::paint(&p, Icon::Close, icon_c, 0.7, if x.hovered() { sp::TEXT } else { sp::ICON_DIM });
-            if x.clicked() {
-                self.search_query.clear();
-            }
         }
     }
 

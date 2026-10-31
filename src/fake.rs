@@ -36,6 +36,14 @@ static WORLD: OnceLock<World> = OnceLock::new();
 static PROFILE: OnceLock<String> = OnceLock::new();
 /// `--fake-latency <ms>`: every request waits this long, like a round trip over the network.
 static LATENCY: OnceLock<Duration> = OnceLock::new();
+/// Extra wait for search requests only, in ms, set through the control channel
+/// (`fake_search_latency`): the results page's loading state, and answers arriving out of order.
+static SEARCH_LATENCY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn set_search_latency(ms: u64) {
+    SEARCH_LATENCY.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// `--fake-unconnected`: the library isn't connected (see `library_connected`).
 static UNCONNECTED: OnceLock<bool> = OnceLock::new();
 
@@ -777,6 +785,12 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
     if let Some(d) = LATENCY.get() {
         std::thread::sleep(*d);
     }
+    if matches!(req, Req::Search(_)) {
+        let ms = SEARCH_LATENCY.load(std::sync::atomic::Ordering::Relaxed);
+        if ms > 0 {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
+    }
     let w = world();
     let tracks_of = |ids: &[String]| ids.iter().filter_map(|id| w.track(id)).collect::<Vec<_>>();
     // Not connected: the library's own lists are empty (playlists come through the session).
@@ -949,16 +963,20 @@ fn search(w: &World, q: &str) -> SearchResult {
     let q = q.trim().to_lowercase();
     let hit = |s: &str| !q.is_empty() && s.to_lowercase().contains(&q);
     let liked: HashSet<String> = w.liked.lock().unwrap().iter().map(|(id, _)| id.clone()).collect();
-    let mut songs: Vec<(bool, bool, usize, Track)> = Vec::new();
+    // Spotify ranks by popularity; the fixture stands in with: the name starting with the query,
+    // then songs you like, then songs by artists you follow, then catalog order.
+    let followed = w.followed.lock().unwrap().clone();
+    let mut songs: Vec<(bool, bool, bool, usize, Track)> = Vec::new();
     for (ai, a) in w.albums.iter().enumerate() {
         for (ti, t) in a.tracks.iter().flat_map(|p| &p.items).enumerate() {
             if hit(&t.name) {
                 let id = t.id.clone().unwrap_or_default();
-                songs.push((!t.name.to_lowercase().starts_with(&q), !liked.contains(&id), ai * 1000 + ti, t.clone()));
+                let by_followed = t.artists.iter().any(|r| r.id.as_ref().is_some_and(|id| followed.contains(id)));
+                songs.push((!t.name.to_lowercase().starts_with(&q), !liked.contains(&id), !by_followed, ai * 1000 + ti, t.clone()));
             }
         }
     }
-    songs.sort_by_key(|(a, b, c, _)| (*a, *b, *c));
+    songs.sort_by_key(|(a, b, f, c, _)| (*a, *b, *f, *c));
     let tracks: Vec<Track> = songs.into_iter().map(|(.., t)| t).take(20).collect();
     let albums: Vec<Option<AlbumRef>> = w.albums.iter().filter(|a| hit(&a.name)).map(|a| Some(a.to_ref())).collect();
     let artists: Vec<Option<Artist>> = w.artists.iter().filter(|a| hit(&a.name)).cloned().map(Some).collect();

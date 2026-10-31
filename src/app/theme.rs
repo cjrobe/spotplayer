@@ -137,6 +137,27 @@ pub mod sp {
     pub const SAVE_PLUS: Color32 = Color32::from_rgb(0xbd, 0xbd, 0xbd);
     /// Icons (chevron, +) on the selection band.
     pub const SELECTION_ICON: Color32 = Color32::from_rgb(0xc9, 0xd6, 0xe8);
+
+    // --- Search
+    /// The search dropdown's thin edge, and the shadow under it (four layers, outermost first).
+    pub const POPUP_EDGE: Color32 = Color32::from_rgb(0x45, 0x45, 0x45);
+    pub const POPUP_SHADOW: [Color32; 4] = [
+        Color32::from_rgba_premultiplied(0, 0, 0, 26),
+        Color32::from_rgba_premultiplied(0, 0, 0, 41),
+        Color32::from_rgba_premultiplied(0, 0, 0, 56),
+        Color32::from_rgba_premultiplied(0, 0, 0, 71),
+    ];
+    /// The line over See all results.
+    pub const POPUP_LINE: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+    /// An album suggestion's record peeking out of its sleeve: the disc, its edge, its groove.
+    pub const SLEEVE_DISC: Color32 = Color32::from_rgb(0x0d, 0x0d, 0x0d);
+    pub const SLEEVE_EDGE: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+    pub const SLEEVE_GROOVE: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    /// Text bars while results load (covers wait in `FIELD`).
+    pub const PLACEHOLDER: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    /// A result already in your library: the filled ring and its check.
+    pub const SAVED_FILL: Color32 = Color32::from_rgb(0x3d, 0x3d, 0x3d);
+    pub const SAVED_CHECK: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
 }
 
 #[derive(Clone, Copy)]

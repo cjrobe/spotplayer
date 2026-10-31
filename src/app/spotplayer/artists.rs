@@ -262,7 +262,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// The release's type as the sub-line says it.
-fn type_label(r: &AlbumRef) -> &'static str {
+pub(super) fn type_label(r: &AlbumRef) -> &'static str {
     match r.album_type.as_deref() {
         Some("single") => "Single",
         Some("ep") => "EP",
@@ -381,7 +381,7 @@ impl App {
     }
 
     /// A round artist picture, or their initials while it hasn't come.
-    fn sp_artist_badge(&mut self, ui: &mut Ui, url: Option<&str>, name: &str, c: Pos2, r: f32) {
+    pub(super) fn sp_artist_badge(&mut self, ui: &mut Ui, url: Option<&str>, name: &str, c: Pos2, r: f32) {
         let rect = Rect::from_center_size(c, vec2(r * 2.0, r * 2.0));
         match url {
             Some(u) => self.cover_in(ui, Some(u), rect, r as u8),

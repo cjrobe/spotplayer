@@ -36,6 +36,8 @@ pub enum Icon {
     Folder,
     Mic,
     Plus,
+    /// The check on a release that's already in your library.
+    Check,
     Clock,
     More,
     /// The yellow speaker on the playing row.
@@ -189,6 +191,7 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(-6.0, 0.0), (6.0, 0.0)], 1.6);
             line(&[(0.0, -6.0), (0.0, 6.0)], 1.6);
         }
+        Icon::Check => line(&[(-5.0, 0.0), (-1.5, 3.5), (5.0, -3.5)], 1.8),
         Icon::Clock => {
             ring(0.0, 0.0, 7.0, 1.5);
             line(&[(0.0, -4.0), (0.0, 0.0), (3.0, 2.0)], 1.5);

@@ -142,7 +142,10 @@ impl App {
             "state" => {
                 // La memoria ya no se mide en cada fotograma (la barra lateral no la enseña).
                 self.refresh_mem();
-                json!({"ok": true, "state": self.control_state()})
+                let mut state = self.control_state();
+                // SpotPlayer: whether the title bar's search field has the keyboard.
+                state["search_focused"] = json!(ctx.memory(|m| m.has_focus(egui::Id::new(super::SEARCH_ID))));
+                json!({"ok": true, "state": state})
             }
             // El pid deja al runner seguir a la versión que abre una actualización (al reiniciar o
             // al instalarse al abrir): es otro proceso, no un hijo suyo, en el mismo puerto.
@@ -151,6 +154,11 @@ impl App {
             // `crate::perf`).
             // Peticiones contestadas por el modo de prueba, por tipo (`crate::fake`).
             "fake_stats" => json!({"ok": true, "requests": crate::fake::stats()}),
+            // Fake mode: search answers wait this much longer (the loading state, late answers).
+            "fake_search_latency" => {
+                crate::fake::set_search_latency(n(cmd, "ms").unwrap_or(0).max(0) as u64);
+                ok()
+            }
             "perf_start" => {
                 crate::perf::start();
                 json!({"ok": true})
@@ -185,6 +193,32 @@ impl App {
                 ctx.request_repaint();
                 ok()
             }
+            // SpotPlayer: typed text and keys, through the same door as the pointer ops (and as the
+            // window's own keyboard), so typing and ↓/Enter take the real input path.
+            "type" => match s(cmd, "text") {
+                Some(t) => {
+                    crate::perf::inject([egui::Event::Text(t.to_string())]);
+                    ctx.request_repaint();
+                    ok()
+                }
+                None => err("missing text"),
+            },
+            "key" => match s(cmd, "key").and_then(egui::Key::from_name) {
+                Some(key) => {
+                    let mods = strings(cmd, "mods");
+                    let modifiers = egui::Modifiers {
+                        alt: mods.iter().any(|m| m == "alt"),
+                        ctrl: mods.iter().any(|m| m == "ctrl"),
+                        shift: mods.iter().any(|m| m == "shift"),
+                        command: mods.iter().any(|m| m == "ctrl" || m == "command"),
+                        mac_cmd: false,
+                    };
+                    crate::perf::inject([true, false].map(|pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }));
+                    ctx.request_repaint();
+                    ok()
+                }
+                None => err("missing or unknown key"),
+            },
             "screenshot" => match s(cmd, "path") {
                 Some(path) => {
                     crate::perf::request_shot(std::path::PathBuf::from(path));
@@ -1837,6 +1871,7 @@ impl App {
             "user_playlist_ids": self.user_playlists.iter().map(|(k, v)| (k.clone(), json!(v.iter().map(|p| [p.id.as_str(), p.owner.id.as_deref().unwrap_or("")]).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>(),
             "search": {"query": self.search_query, "loading": self.search_loading, "pending": self.search_pending, "filter": self.search_filter, "result": search, "result_query": self.search_result_for},
             "focus_search": self.focus_search,
+            "sp_search": self.sp.search.control_state(),
             "folders": self.folders.iter().map(|f| json!({"id": f.id, "name": f.name, "playlists": f.playlists})).collect::<Vec<_>>(),
             "settings": serde_json::to_value(&self.settings).unwrap_or(Value::Null),
             "draft_dirty": self.draft != self.settings,
