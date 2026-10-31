@@ -5,9 +5,11 @@
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
 //! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
-//! Pages without a SpotPlayer view yet draw through `legacy_page`.
+//! Pages without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
+//! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
 mod albums;
+mod connect;
 mod dock;
 pub mod icons;
 mod transport;
@@ -109,6 +111,9 @@ pub(super) fn hand(r: &egui::Response) {
 impl App {
     /// Draws the whole window. Returns the page rect (the lyrics float over it).
     pub(super) fn spotplayer_frame(&mut self, ui: &mut Ui) -> Rect {
+        if self.active == super::ActiveTab::Home {
+            self.go_main(Page::Albums);
+        }
         let fill = |c: Color32| Frame::new().fill(c);
         egui::Panel::top("sp_title")
             .exact_size(TITLE_H)
@@ -148,7 +153,9 @@ impl App {
             .frame(fill(sp::SURFACE_MAIN))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                if self.page() == &Page::Albums && self.signed_in() && self.sp.albums.view != albums::View::Grid {
+                if self.sp_library_missing() {
+                    self.sp_library_connect(ui, rect);
+                } else if self.page() == &Page::Albums && self.signed_in() && self.sp.albums.view != albums::View::Grid {
                     self.sp_albums(ui, rect);
                 } else {
                     self.legacy_page(ui);
@@ -327,7 +334,10 @@ impl App {
         if let Some(i) = chosen {
             self.sp.app_menu = None;
             match i {
-                0 => self.go(Page::Settings),
+                0 => {
+                    self.draft = self.settings.clone();
+                    self.go(Page::Settings)
+                }
                 1 => self.toggle_side(super::SideTab::Lyrics),
                 2 => self.go(Page::History),
                 _ => self.close_window(ctx),

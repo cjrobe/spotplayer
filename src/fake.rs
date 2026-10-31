@@ -8,7 +8,9 @@
 //! tree's `assets/fake`); `--fake-liked <n>` pads Liked Songs to `n` songs for the perf runs;
 //! `--fake-profile <name>` uses its own settings folder (two instances side by side);
 //! `--fake-albums <n>` pads the saved albums to `n` (big-library runs); `--fake-latency <ms>`
-//! delays every answer like a network round trip (on the API threads, never the UI's).
+//! delays every answer like a network round trip (on the API threads, never the UI's);
+//! `--fake-unconnected` opens with the library not connected: saved albums, liked songs and
+//! followed artists come back empty, and Connect waits on a browser that never answers.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,6 +34,8 @@ static WORLD: OnceLock<World> = OnceLock::new();
 static PROFILE: OnceLock<String> = OnceLock::new();
 /// `--fake-latency <ms>`: every request waits this long, like a round trip over the network.
 static LATENCY: OnceLock<Duration> = OnceLock::new();
+/// `--fake-unconnected`: the library isn't connected (see `library_connected`).
+static UNCONNECTED: OnceLock<bool> = OnceLock::new();
 
 /// Fake mode's settings folder name, or `None` with Spotify.
 pub fn profile() -> Option<String> {
@@ -54,6 +58,7 @@ pub fn init_from_args(args: &[String]) {
     if let Some(ms) = flag("--fake-latency").and_then(|n| n.parse::<u64>().ok()) {
         let _ = LATENCY.set(Duration::from_millis(ms));
     }
+    let _ = UNCONNECTED.set(args.iter().any(|a| a == "--fake-unconnected"));
     if let Some(p) = flag("--fake-profile").filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())) {
         let _ = PROFILE.set(p);
     }
@@ -70,6 +75,11 @@ pub fn init_from_args(args: &[String]) {
 
 pub fn enabled() -> bool {
     WORLD.get().is_some()
+}
+
+/// Whether the library reads as connected (always, unless `--fake-unconnected`).
+pub fn library_connected() -> bool {
+    !UNCONNECTED.get().copied().unwrap_or(false)
 }
 
 fn world() -> &'static World {
@@ -692,6 +702,15 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
     }
     let w = world();
     let tracks_of = |ids: &[String]| ids.iter().filter_map(|id| w.track(id)).collect::<Vec<_>>();
+    // Not connected: the library's own lists are empty (playlists come through the session).
+    if !library_connected() {
+        match req {
+            Req::Liked | Req::LikedRecent => return Ok(Resp::Tracks { key: if matches!(req, Req::Liked) { "liked" } else { "liked_recent" }.into(), total: 0, tracks: Vec::new(), done: true }),
+            Req::SavedAlbums => return Ok(Resp::SavedAlbums(Vec::new())),
+            Req::FollowedArtists => return Ok(Resp::FollowedArtists(Vec::new())),
+            _ => {}
+        }
+    }
     Ok(match req {
         Req::Me => Resp::Me(w.user.clone()),
         Req::User(id) => Resp::User(UserProfile {

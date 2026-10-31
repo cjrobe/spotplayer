@@ -664,7 +664,7 @@ Desconectar,Disconnect
 Biblioteca sin conectar,Library not connected
 Autoriza tu cuenta en el navegador (una sola vez). No necesitas crear ninguna app.,Authorize your account in the browser (just once). You don't need to create any app.
 Conectada. Las lecturas usan la cuota de tu app.,Connected. Reads use your app's quota.
-Opcional. Nanofy funciona entero sin ella.,Optional. Nanofy works fully without it.
+"Si «Conectar con Spotify» falla, conecta tu biblioteca con tu propia app.","If “Connect with Spotify” fails, connect your library through your own app."
 Tu propia app de desarrollador,Your own developer app
 Buscar versiones nuevas,Check for new versions
 Al abrir Nanofy y cada pocas horas.,When Nanofy opens and every few hours.
@@ -692,7 +692,7 @@ Ver mi perfil,View my profile
 Con una cuenta gratuita Spotify no permite reproducir música en clientes externos.,With a free account Spotify doesn't allow playing music in external clients.
 Versión {},Version {}
 Buscar actualizaciones,Check for updates
-Solo si ya tienes una app en developer.spotify.com y quieres que las lecturas usen su cuota: añádele esta Redirect URI y pega aquí su Client ID.,Only if you already have an app on developer.spotify.com and want reads to use its quota: add this Redirect URI to it and paste its Client ID here.
+"Crea una app en developer.spotify.com, añádele esta Redirect URI y pega aquí su Client ID.","Create an app at developer.spotify.com, add this Redirect URI to it and paste its Client ID here."
 Client ID (32 caracteres),Client ID (32 characters)
 Reconectar app,Reconnect app
 Conectar mi app,Connect my app

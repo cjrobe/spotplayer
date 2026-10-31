@@ -866,7 +866,7 @@ impl App {
                 let sub = if self.api.personal_configured() {
                     t("Conectada. Las lecturas usan la cuota de tu app.")
                 } else {
-                    t("Opcional. Nanofy funciona entero sin ella.")
+                    t("Si «Conectar con Spotify» falla, conecta tu biblioteca con tu propia app.")
                 };
                 View { whole: true, ..View::new(t("Tu propia app de desarrollador"), Some(sub), Ctl::Chevron(open)) }
             }
@@ -1069,7 +1069,8 @@ impl App {
                 let mut x = right;
                 let mut out = None;
                 for (i, (label, primary)) in buttons.iter().enumerate() {
-                    let enabled = v.on && !(row == Row::Library && self.web_busy);
+                    // SpotPlayer: Cancel and Open again are exactly what's needed while it waits.
+                    let enabled = v.on && !(row == Row::Library && self.web_busy && self.web_chain.is_none());
                     let resp = pill_button(ui, id.with(("button", i)), x, cy, label, *primary, enabled, k);
                     if resp.clicked() {
                         out = Some(Event::Button(i as u8));
@@ -1549,7 +1550,7 @@ impl App {
         let w = ui.available_width();
         let painter = ui.painter().clone();
         let explain = painter.layout(
-            t("Solo si ya tienes una app en developer.spotify.com y quieres que las lecturas usen su cuota: añádele esta Redirect URI y pega aquí su Client ID.").to_string(),
+            t("Crea una app en developer.spotify.com, añádele esta Redirect URI y pega aquí su Client ID.").to_string(),
             theme::regular(SUB_FONT),
             k.sub,
             inner.min(560.0),
@@ -1589,12 +1590,15 @@ impl App {
         let personal = self.api.personal_configured();
         let typed = self.settings_ui.client_id_edit.clone().unwrap_or_default().trim().to_string();
         let label = if personal { t("Reconectar app") } else { t("Conectar mi app") };
-        let can = !self.web_busy && typed.len() >= 16;
+        // SpotPlayer: a Connect with Spotify sign-in waiting on the browser (the one that fails)
+        // doesn't block this; it's canceled on click.
+        let can = (!self.web_busy || self.web_chain.is_some()) && typed.len() >= 16;
         // `pill_button` va anclado por su borde derecho: justo detrás del campo.
         let wl = painter.layout_no_wrap(label.to_string(), theme::regular(14.5), Color32::WHITE).size().x + 36.0;
         let bx = field.max.x + 12.0 + wl.round();
         let connect = pill_button(ui, id.with("connect"), bx, fy, label, true, can, k);
         if connect.clicked() {
+            self.cancel_web_chain();
             self.settings.client_id = typed.clone();
             self.draft.client_id = typed.clone();
             self.settings.save(&self.paths);

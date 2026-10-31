@@ -953,7 +953,11 @@ impl Api {
     /// la cancela la interfaz (`WebChain::cancel`), que ya lo sabe.
     pub fn begin_web_chain(&self, open: bool) -> Result<WebChain, String> {
         if crate::fake::enabled() {
-            return Err("no disponible en el modo de prueba".to_string());
+            // SpotPlayer: with `--fake-unconnected` it waits for good, so Cancel can be tried.
+            if crate::fake::library_connected() {
+                return Err("no disponible en el modo de prueba".to_string());
+            }
+            return Ok(WebChain::waiting_forever("http://127.0.0.1:8989/login"));
         }
         let pending = self.web.prepare_connect()?;
         let chain = pending.handle();
@@ -1070,8 +1074,12 @@ impl Api {
 
     /// `true` si la Web API usa la app de desarrollador del usuario.
     pub fn web_configured(&self) -> bool {
-        // En `--fake` la Web API es el catálogo de muestra: no hay nada que autorizar.
-        crate::fake::enabled() || self.web.configured()
+        // En `--fake` la Web API es el catálogo de muestra: no hay nada que autorizar (salvo con
+        // `--fake-unconnected`).
+        if crate::fake::enabled() {
+            return crate::fake::library_connected();
+        }
+        self.web.configured()
     }
 
     /// `true` si el usuario ha conectado además su propia app para lecturas rápidas.

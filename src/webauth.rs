@@ -132,10 +132,21 @@ impl WebChain {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
+
+    /// SpotPlayer `--fake`: a sign-in that waits on a browser that never answers (nothing listens
+    /// and nothing opens), so the waiting state and its Cancel can be exercised.
+    pub fn waiting_forever(url: &str) -> WebChain {
+        WebChain { url: url.to_string(), cancel: Arc::new(AtomicBool::new(false)) }
+    }
 }
 
 /// Abre una URL en el navegador predeterminado sin esperar a que arranque.
 pub fn open_in_browser(url: &str) {
+    // SpotPlayer `--fake`: no browser opens from a fake run.
+    if crate::fake::enabled() {
+        log::info!("--fake: not opening {url}");
+        return;
+    }
     if let Err(e) = open::that_detached(url) {
         log::warn!("no se pudo abrir el navegador: {e}");
     }
