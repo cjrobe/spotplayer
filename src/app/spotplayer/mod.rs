@@ -5,13 +5,15 @@
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
 //! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
-//! Pages without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
+//! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`). Pages
+//! without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
 //! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
 mod albums;
 mod connect;
 mod dock;
 pub mod icons;
+mod playlist;
 mod transport;
 
 use std::collections::HashSet;
@@ -48,6 +50,7 @@ pub struct State {
     pub folders_closed: HashSet<String>,
     pub dock: dock::DockState,
     pub albums: albums::AlbumsState,
+    pub playlist: playlist::PlaylistState,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,
@@ -157,6 +160,8 @@ impl App {
                     self.sp_library_connect(ui, rect);
                 } else if self.page() == &Page::Albums && self.signed_in() && self.sp.albums.view != albums::View::Grid {
                     self.sp_albums(ui, rect);
+                } else if matches!(self.page(), Page::Playlist(_) | Page::Liked) && self.signed_in() {
+                    self.sp_playlist(ui, rect);
                 } else {
                     self.legacy_page(ui);
                 }
@@ -501,6 +506,8 @@ impl App {
                     uri.strip_prefix("spotify:playlist:").map(str::to_string)
                 }
             }
+            // Liked Songs plays as a list of songs, not a context (as Nanofy's page did).
+            Some(super::PlayTarget::Tracks { context: None, .. }) if self.last_play_page == Some(Page::Liked) => Some("liked".into()),
             _ => None,
         }
     }

@@ -132,7 +132,7 @@ impl App {
             _ => self.sp_albums_rows(ui, body),
         }
         if self.sp.albums.sort_menu {
-            self.sp_albums_sort_menu(ui, pos2(sort_rect.min.x, sort_rect.max.y + 4.0));
+            self.sp_albums_sort_menu(ui, sort_rect);
         }
     }
 
@@ -162,8 +162,11 @@ impl App {
         self.sp.albums.order_key = key;
     }
 
-    fn sp_albums_sort_menu(&mut self, ui: &mut Ui, at: egui::Pos2) {
+    fn sp_albums_sort_menu(&mut self, ui: &mut Ui, button: Rect) {
         let ctx = ui.ctx().clone();
+        let at = pos2(button.min.x, button.max.y + 4.0);
+        // The click on the button itself toggles the menu (it opened in this same frame).
+        let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
         let options = [Sort::Recent, Sort::Name, Sort::Artist, Sort::Year];
         let mut pick = None;
         let area = egui::Area::new(Id::new("sp_albums_sort_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
@@ -186,7 +189,7 @@ impl App {
         if let Some(s) = pick {
             self.sp.albums.sort = s;
             self.sp.albums.sort_menu = false;
-        } else if ctx.input(|i| i.pointer.any_click()) && !area.response.hovered() && !ctx.is_being_dragged(Id::new("sp_albums_sort")) {
+        } else if ctx.input(|i| i.pointer.any_click()) && !area.response.hovered() && !on_button {
             self.sp.albums.sort_menu = false;
         }
     }
