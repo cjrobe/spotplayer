@@ -149,6 +149,8 @@ impl App {
             "ping" => json!({"ok": true, "version": crate::update::current_version(), "pid": std::process::id()}),
             // Medidas del script de rendimiento y capturas para comparar con las maquetas (ver
             // `crate::perf`).
+            // Peticiones contestadas por el modo de prueba, por tipo (`crate::fake`).
+            "fake_stats" => json!({"ok": true, "requests": crate::fake::stats()}),
             "perf_start" => {
                 crate::perf::start();
                 json!({"ok": true})

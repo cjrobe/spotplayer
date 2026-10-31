@@ -51,6 +51,13 @@ pub struct State {
     artist_count: usize,
 }
 
+impl State {
+    /// The Albums view's batch answered (or failed): the next one can go.
+    pub fn albums_batch_done(&mut self) {
+        self.albums.batch_at = None;
+    }
+}
+
 // ---------------------------------------------------------------------------------------- text
 
 /// One line of text with its baseline at `base`, cut with "…" to fit `max_w`. Returns its rect.

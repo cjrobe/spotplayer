@@ -260,6 +260,9 @@ pub enum Req {
     SavedAlbums,
     FollowedArtists,
     Album(String),
+    /// SpotPlayer: hasta 20 álbumes en una petición (`/albums?ids=`), para la vista de álbumes: en
+    /// una biblioteca grande son veinte veces menos llamadas a la cuota compartida.
+    Albums(Vec<String>),
     Artist(String),
     /// Nombre e imagen de varios artistas de una vez (tarjetas de información), por un lote de
     /// metadatos internos: sin cuota de la Web API ni búsqueda de géneros.
@@ -476,6 +479,7 @@ pub enum Resp {
     SavedAlbums(Vec<Album>),
     FollowedArtists(Vec<Artist>),
     Album(Album),
+    Albums(Vec<Album>),
     Artist(Artist),
     /// Artistas con nombre e imagen (y los géneros ya conocidos), sin seguidores: solo completan
     /// lo que falte, nunca sustituyen a un artista entero.
@@ -3488,7 +3492,7 @@ impl Client {
 
     fn exec(&self, req: &Req, ui: &UiTx) -> Result<Resp, String> {
         if crate::fake::enabled() {
-            return crate::fake::exec(req);
+            return crate::fake::exec(req, ui);
         }
         match req {
             Req::Me => Ok(Resp::Me(self.get_json(&format!("{BASE}/me"))?)),
@@ -3730,6 +3734,39 @@ impl Client {
                     }
                 }
                 Ok(Resp::FollowedArtists(out))
+            }
+            Req::Albums(ids) => {
+                #[derive(serde::Deserialize)]
+                struct Several {
+                    #[serde(default)]
+                    albums: Vec<Option<Album>>,
+                }
+                let url = format!("{BASE}/albums?ids={}", ids.join(","));
+                let mut out: Vec<Album> = match self.get_json_nowait::<Several>(&url) {
+                    Ok(s) => s.albums.into_iter().flatten().collect(),
+                    // Como con un álbum suelto: sin la Web API, los metadatos internos, uno a uno.
+                    Err(e) => {
+                        log::info!("/albums?ids= no disponible ({e}); usando metadatos de librespot");
+                        ids.iter().filter_map(|id| self.album_via_librespot(id).ok()).collect()
+                    }
+                };
+                // Los de más de 50 canciones traen el resto por páginas, como un álbum suelto.
+                for album in out.iter_mut() {
+                    if let Some(p) = album.tracks.as_mut() {
+                        let mut next = p.next.take();
+                        let mut n = 0;
+                        while let Some(url) = next {
+                            if n >= 10 {
+                                break;
+                            }
+                            let page: Paging<Track> = self.get_json(&url)?;
+                            p.items.extend(page.items);
+                            next = page.next;
+                            n += 1;
+                        }
+                    }
+                }
+                Ok(Resp::Albums(out))
             }
             Req::Album(id) => {
                 // Sin esperar un Retry-After: con Spotify limitando, los metadatos internos traen

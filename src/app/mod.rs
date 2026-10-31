@@ -4466,6 +4466,16 @@ impl App {
     }
 
     fn on_api(&mut self, r: ApiResult) {
+        // SpotPlayer: el lote de la vista de álbumes deja de estar en vuelo; si falló, sus álbumes
+        // se pueden volver a pedir.
+        if let Req::Albums(ids) = &r.req {
+            self.sp.albums_batch_done();
+            if r.result.is_err() {
+                for id in ids {
+                    self.requested.remove(&format!("album:{id}"));
+                }
+            }
+        }
         // Carga de playlist: con su último lote o su error deja de estar en vuelo; cada lote
         // intermedio cuenta como noticia (una de miles de pistas puede tardar en total más que
         // PL_INFLIGHT_STALE).
@@ -5164,19 +5174,12 @@ impl App {
                 self.artists_synced_at = crate::cache::now_secs();
                 self.snapshot_dirty = true;
             }
-            Resp::Album(mut a) => {
-                let id = a.id.clone();
-                // Los géneros llegan aparte (Resp::Genres) y pueden adelantarse a una respuesta
-                // que salió sin ellos: no se pierden.
-                if a.genres.is_empty() {
-                    if let Some(old) = self.albums.get(&id).filter(|o| !o.genres.is_empty()) {
-                        a.genres = old.genres.clone();
-                    }
+            Resp::Albums(list) => {
+                for a in list {
+                    self.store_album(a);
                 }
-                self.save_album(&a);
-                self.albums.insert(a.id.clone(), a);
-                self.restore_ctx_arrived(&id);
             }
+            Resp::Album(a) => self.store_album(a),
             Resp::Artist(mut a) => {
                 let page = self.artists.entry(a.id.clone()).or_default();
                 // Lo mismo con los géneros del artista, y con los seguidores: el de los metadatos
@@ -9269,5 +9272,21 @@ impl App {
                 self.page_ui(ui);
                 ui.add_space(24.0);
             });
+    }
+
+    /// Un álbum que llegó, suelto (`Resp::Album`) o en un lote de la vista de álbumes
+    /// (`Resp::Albums`).
+    fn store_album(&mut self, mut a: crate::model::Album) {
+        let id = a.id.clone();
+        // Los géneros llegan aparte (Resp::Genres) y pueden adelantarse a una respuesta
+        // que salió sin ellos: no se pierden.
+        if a.genres.is_empty() {
+            if let Some(old) = self.albums.get(&id).filter(|o| !o.genres.is_empty()) {
+                a.genres = old.genres.clone();
+            }
+        }
+        self.save_album(&a);
+        self.albums.insert(a.id.clone(), a);
+        self.restore_ctx_arrived(&id);
     }
 }

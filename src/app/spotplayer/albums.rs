@@ -51,12 +51,18 @@ pub struct AlbumsState {
     /// (album id, track index) of the selected song.
     pub selected: Option<(String, usize)>,
     pub sort_menu: bool,
+    /// When the batch of albums now being fetched was sent (`None`: none in flight).
+    pub batch_at: Option<std::time::Instant>,
     /// The order shown, and what it was worked out from.
     order: Vec<usize>,
     order_key: (Sort, String, usize, String),
 }
 
 const COVER: f32 = 150.0;
+/// Albums per request: the most `/albums?ids=` takes.
+const BATCH: usize = 20;
+/// A batch that never answered stops blocking the next one after this long.
+const BATCH_STALE: std::time::Duration = std::time::Duration::from_secs(10);
 const ROW: f32 = 28.0;
 const TOOLBAR: f32 = 52.0;
 const HEADER: f32 = 28.0;
@@ -210,27 +216,56 @@ impl App {
             ui.set_min_height(total);
             let origin = ui.max_rect().min;
             let near = vp.expand2(vec2(0.0, vp.height()));
+            let mut missing: Vec<(f32, String)> = Vec::new();
             let mut y = 0.0;
             for (k, &i) in order.iter().enumerate() {
                 let h = band_height(counts[k]);
                 let band = Rect::from_min_size(pos2(0.0, y), vec2(1.0, h));
                 if band.max.y >= near.min.y && band.min.y <= near.max.y {
-                    let album = self.saved_albums[i].clone();
-                    if !self.albums.contains_key(&album.id) {
-                        self.request_once(&format!("album:{}", album.id), Req::Album(album.id.clone()));
+                    let id = &self.saved_albums[i].id;
+                    if !self.albums.contains_key(id) {
+                        // How far from the view: on screen first, then the nearest off it.
+                        let d = if band.max.y >= vp.min.y && band.min.y <= vp.max.y { 0.0 } else { (band.center().y - vp.center().y).abs() };
+                        missing.push((d, id.clone()));
                     }
                     if band.max.y >= vp.min.y && band.min.y <= vp.max.y {
+                        let album = self.saved_albums[i].clone();
                         let at = pos2(origin.x, origin.y + y);
                         self.sp_album_band(ui, &album, at, left - body.min.x, lx - body.min.x, right - body.min.x, k + 1 < order.len());
                     }
                 }
                 y += h;
             }
+            self.sp_request_albums(missing);
             if order.is_empty() {
                 let msg = if self.saved_albums.is_empty() { "No saved albums yet." } else { "No albums match." };
                 text(ui.painter(), origin.x + 24.0, origin.y + 40.0, msg, regular(13.0), sp::TEXT_TERTIARY, 300.0);
             }
         });
+    }
+
+    /// Sends the nearest missing albums as one batch, if no batch is in flight. One at a time: when
+    /// you scroll fast, the next batch asks for what's near the view *then*, so albums you only
+    /// passed are never asked for.
+    fn sp_request_albums(&mut self, mut missing: Vec<(f32, String)>) {
+        if self.sp.albums.batch_at.is_some_and(|t| t.elapsed() < BATCH_STALE) || missing.is_empty() {
+            return;
+        }
+        missing.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let batch: Vec<String> = missing
+            .into_iter()
+            .map(|(_, id)| id)
+            .filter(|id| !self.requested.contains(&format!("album:{id}")))
+            .take(BATCH)
+            .collect();
+        if batch.is_empty() {
+            return;
+        }
+        for id in &batch {
+            self.requested.insert(format!("album:{id}"));
+        }
+        self.api.send(Req::Albums(batch));
+        self.sp.albums.batch_at = Some(std::time::Instant::now());
     }
 
     fn sp_album_song_count(&self, a: &Album) -> usize {

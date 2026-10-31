@@ -6,7 +6,9 @@
 //!
 //! Flags: `--fake` turns it on; `--fake-dir <dir>` reads another fixture (default: the source
 //! tree's `assets/fake`); `--fake-liked <n>` pads Liked Songs to `n` songs for the perf runs;
-//! `--fake-profile <name>` uses its own settings folder (two instances side by side).
+//! `--fake-profile <name>` uses its own settings folder (two instances side by side);
+//! `--fake-albums <n>` pads the saved albums to `n` (big-library runs); `--fake-latency <ms>`
+//! delays every answer like a network round trip (on the API threads, never the UI's).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -28,6 +30,8 @@ static WORLD: OnceLock<World> = OnceLock::new();
 /// `--fake-profile <name>`: a second fake instance (the perf script runs two side by side) keeps
 /// its settings apart from the first.
 static PROFILE: OnceLock<String> = OnceLock::new();
+/// `--fake-latency <ms>`: every request waits this long, like a round trip over the network.
+static LATENCY: OnceLock<Duration> = OnceLock::new();
 
 /// Fake mode's settings folder name, or `None` with Spotify.
 pub fn profile() -> Option<String> {
@@ -46,10 +50,14 @@ pub fn init_from_args(args: &[String]) {
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
     let dir = flag("--fake-dir").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fake")));
     let liked = flag("--fake-liked").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let albums = flag("--fake-albums").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    if let Some(ms) = flag("--fake-latency").and_then(|n| n.parse::<u64>().ok()) {
+        let _ = LATENCY.set(Duration::from_millis(ms));
+    }
     if let Some(p) = flag("--fake-profile").filter(|p| p.chars().all(|c| c.is_ascii_alphanumeric())) {
         let _ = PROFILE.set(p);
     }
-    match World::load(dir.clone(), liked) {
+    match World::load(dir.clone(), liked, albums) {
         Ok(w) => {
             let _ = WORLD.set(w);
         }
@@ -177,7 +185,7 @@ fn image_at(path: &str, size: u32) -> Image {
 }
 
 impl World {
-    fn load(dir: PathBuf, pad_liked: usize) -> Result<Self, String> {
+    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("catalog.json")).map_err(|e| e.to_string())?;
         let c: Catalog = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let artist_ref = |id: &str| {
@@ -213,7 +221,7 @@ impl World {
                 },
             );
         }
-        let albums: Vec<Album> = c
+        let mut albums: Vec<Album> = c
             .albums
             .iter()
             .map(|a| {
@@ -233,6 +241,58 @@ impl World {
                 }
             })
             .collect();
+        // Padding for the big-library runs: saved albums of 8-14 songs on the catalog's artists and
+        // covers, older than the real ones.
+        let mut padded: Vec<String> = Vec::new();
+        let base = albums.len();
+        for n in 0..pad_albums.saturating_sub(c.saved_albums.len()) {
+            let model = albums[n % base].clone();
+            let id = format!("padalb{n:016}");
+            let year = format!("{}", 1990 + n % 35);
+            let count = 8 + n % 7;
+            let r = AlbumRef {
+                id: Some(id.clone()),
+                name: format!("Sample Album {}", n + 1),
+                uri: Some(format!("spotify:album:{id}")),
+                images: model.images.clone(),
+                artists: model.artists.clone(),
+                release_date: Some(year.clone()),
+                total_tracks: Some(count as u32),
+                album_type: Some("album".into()),
+            };
+            let items: Vec<Track> = (0..count)
+                .map(|k| {
+                    let tid = format!("pt{n:010}{k:010}");
+                    let t = Track {
+                        id: Some(tid.clone()),
+                        uri: format!("spotify:track:{tid}"),
+                        name: format!("Track {}", k + 1),
+                        duration_ms: 150_000 + ((n * 31 + k * 17) % 120) as u32 * 1000,
+                        artists: model.artists.clone(),
+                        album: Some(r.clone()),
+                        track_number: Some(k as u32 + 1),
+                        is_playable: Some(true),
+                        kind: Some("track".into()),
+                        ..Default::default()
+                    };
+                    tracks.insert(tid, t.clone());
+                    t
+                })
+                .collect();
+            albums.push(Album {
+                id: id.clone(),
+                name: r.name.clone(),
+                uri: format!("spotify:album:{id}"),
+                images: r.images.clone(),
+                artists: r.artists.clone(),
+                release_date: Some(year),
+                total_tracks: Some(count as u32),
+                album_type: Some("album".into()),
+                tracks: Some(Paging { total: count as u32, items, next: None }),
+                ..Default::default()
+            });
+            padded.push(id);
+        }
         let album_index = albums.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         let artists = c
             .artists
@@ -308,7 +368,7 @@ impl World {
             albums,
             artists,
             followed: Mutex::new(c.artists.iter().filter(|a| a.followed).map(|a| a.id.clone()).collect()),
-            saved_albums: Mutex::new(c.saved_albums.iter().map(|s| s.album_id.clone()).collect()),
+            saved_albums: Mutex::new(c.saved_albums.iter().map(|s| s.album_id.clone()).chain(padded).collect()),
             liked: Mutex::new(liked),
             playlists,
             folders,
@@ -625,7 +685,11 @@ fn start(s: &mut Sim, resume: Option<u32>) {
 
 /// Stands in for `Client::exec`. Every request gets an answer, so nothing waits forever; what the
 /// fixture can't answer is an error the UI already knows how to show.
-pub fn exec(req: &Req) -> Result<Resp, String> {
+pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
+    count(req);
+    if let Some(d) = LATENCY.get() {
+        std::thread::sleep(*d);
+    }
     let w = world();
     let tracks_of = |ids: &[String]| ids.iter().filter_map(|id| w.track(id)).collect::<Vec<_>>();
     Ok(match req {
@@ -669,6 +733,7 @@ pub fn exec(req: &Req) -> Result<Resp, String> {
             Resp::FollowedArtists(w.artists.iter().filter(|a| followed.contains(&a.id)).cloned().collect())
         }
         Req::Album(id) => Resp::Album(w.album(id).cloned().ok_or("no such album")?),
+        Req::Albums(ids) => Resp::Albums(ids.iter().filter_map(|id| w.album(id).cloned()).collect()),
         Req::Artist(id) => Resp::Artist(w.artists.iter().find(|a| &a.id == id).cloned().ok_or("no such artist")?),
         Req::ArtistThumbs(ids) => Resp::ArtistThumbs(w.artists.iter().filter(|a| ids.contains(&a.id)).cloned().collect()),
         Req::ArtistTop(id) => Resp::ArtistTop(w.artist_tracks(id).into_iter().take(10).collect()),
@@ -694,6 +759,10 @@ pub fn exec(req: &Req) -> Result<Resp, String> {
                 }
             }
             view.latest = view.albums.first().cloned();
+            // As the real one does: the artist's popular songs go out first, on their own, as
+            // `ArtistTop` (the page waits for them under "Popular").
+            let top: Vec<Track> = w.artist_tracks(id).into_iter().take(10).collect();
+            ui.send(Msg::Api(crate::api::ApiResult { req: Req::ArtistTop(id.clone()), result: Ok(Resp::ArtistTop(top)) }));
             Resp::ArtistView { id: id.clone(), view }
         }
         Req::TrackInfo(id) => Resp::TrackInfo(w.track(id).ok_or("no such track")?),
@@ -803,4 +872,18 @@ fn search(w: &World, q: &str) -> SearchResult {
         playlists: Some(Paging { total: playlists.len() as u32, items: playlists, next: None }),
         ..Default::default()
     }
+}
+
+/// Requests answered, by kind ("Album", "Albums", "Liked"…): the perf script reads them through
+/// the control channel's `fake_stats` to see how many requests a scenario sends.
+static COUNTS: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+
+fn count(req: &Req) {
+    let debug = format!("{req:?}");
+    let kind = debug.split(['(', ' ', '{']).next().unwrap_or("").to_string();
+    *COUNTS.lock().unwrap().get_or_insert_with(HashMap::new).entry(kind).or_insert(0) += 1;
+}
+
+pub fn stats() -> serde_json::Value {
+    serde_json::to_value(COUNTS.lock().unwrap().clone().unwrap_or_default()).unwrap_or_default()
 }
