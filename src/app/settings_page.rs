@@ -82,6 +82,9 @@ const CACHE_STEP_MB: u64 = 128;
 const ZOOM_MIN: f32 = 0.8;
 const ZOOM_MAX: f32 = 1.6;
 
+/// The footer under About.
+pub(in crate::app) const CREDITS: &str = tk!("SpotPlayer es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.");
+
 pub const TABS: [&str; 5] = [tk!("Reproducción"), tk!("Dispositivo"), tk!("Apariencia"), tk!("Cuenta"), tk!("Acerca de")];
 
 // ------------------------------------------------------------ colores
@@ -207,13 +210,13 @@ pub enum Row {
 }
 
 /// Una sección: pestaña, título (vacío: sin título) y sus filas.
-struct Section {
-    tab: u8,
-    title: &'static str,
-    rows: &'static [Row],
+pub(in crate::app) struct Section {
+    pub(in crate::app) tab: u8,
+    pub(in crate::app) title: &'static str,
+    pub(in crate::app) rows: &'static [Row],
 }
 
-const SECTIONS: &[Section] = &[
+pub(in crate::app) const SECTIONS: &[Section] = &[
     Section { tab: 0, title: tk!("Sonido"), rows: &[Row::Quality, Row::Normalize, Row::Loudness, Row::Output] },
     Section {
         tab: 0,
@@ -287,7 +290,7 @@ impl Row {
 }
 
 /// Minúsculas y sin tildes, para buscar «reproduccion» y encontrar «Reproducción».
-fn fold(s: &str) -> String {
+pub(in crate::app) fn fold(s: &str) -> String {
     s.chars()
         .flat_map(char::to_lowercase)
         .map(|c| match c {
@@ -327,17 +330,17 @@ pub struct SettingsUi {
     pub search_open: bool,
     search_focus: bool,
     /// Desplazamiento del fotograma anterior: con él se decide si las pestañas van fijas arriba.
-    offset: f32,
+    pub(in crate::app) offset: f32,
     /// Desplazamiento pedido (al cambiar de pestaña o desde el modo de control).
     pub scroll_to: Option<f32>,
     pub dropdown: Option<Drop>,
     /// Dónde está cada desplegable (para abrir su menú justo debajo).
-    drop_rects: HashMap<Drop, Rect>,
+    pub(in crate::app) drop_rects: HashMap<Drop, Rect>,
     pub expanded: Vec<Row>,
     /// El nombre del dispositivo mientras se escribe (se aplica al pulsar Intro o salir).
-    name_edit: Option<String>,
+    pub(in crate::app) name_edit: Option<String>,
     /// El Client ID de la app propia mientras se escribe.
-    client_id_edit: Option<String>,
+    pub(in crate::app) client_id_edit: Option<String>,
     drag: Option<Drag>,
     /// Caché de imágenes en disco (portadas, bytes) y su cálculo en marcha.
     image_usage: Option<(u64, u64)>,
@@ -360,7 +363,8 @@ impl SettingsUi {
         self.search.clear();
         self.search_open = false;
         self.dropdown = None;
-        self.scroll_to = Some(self.offset.min(HEAD_H));
+        // SpotPlayer: the category list stays put; a new category starts at its top.
+        self.scroll_to = Some(0.0);
     }
 
     pub fn stuck(&self) -> bool {
@@ -373,7 +377,7 @@ impl SettingsUi {
 }
 
 /// Lo que se hizo en una fila (se aplica después de dibujarla).
-enum Event {
+pub(in crate::app) enum Event {
     Toggle,
     Choose(usize),
     OpenDrop(Drop),
@@ -386,7 +390,7 @@ enum Event {
 
 /// Lo que cabe del control a la derecha de una fila.
 #[derive(Clone)]
-enum Ctl {
+pub(in crate::app) enum Ctl {
     None,
     Toggle(bool),
     Chips(Vec<String>, usize),
@@ -401,16 +405,16 @@ enum Ctl {
 }
 
 /// Lo que se dibuja de una fila.
-struct View {
-    title: String,
-    sub: Option<String>,
+pub(in crate::app) struct View {
+    pub(in crate::app) title: String,
+    pub(in crate::app) sub: Option<String>,
     /// Aviso en ámbar tras la explicación.
-    warn: Option<String>,
-    ctl: Ctl,
+    pub(in crate::app) warn: Option<String>,
+    pub(in crate::app) ctl: Ctl,
     /// Se puede tocar (si no, se ve atenuada).
-    on: bool,
+    pub(in crate::app) on: bool,
     /// Toda la fila es el botón (interruptores y filas con flecha).
-    whole: bool,
+    pub(in crate::app) whole: bool,
 }
 
 impl View {
@@ -642,7 +646,7 @@ impl App {
         if tab == 4 {
             // Pie, como en el mockup: gris, a 25 px de la última tarjeta.
             ui.add_space(25.0);
-            let text = t("Nanofy es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.");
+            let text = t(CREDITS);
             let g = ui.painter().layout(text.to_string(), theme::regular(SUB_FONT), k.sub, card_w.min(480.0));
             let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y), Sense::hover());
             ui.painter().galley(pos2(x0, r.min.y), g, k.sub);
@@ -650,7 +654,7 @@ impl App {
     }
 
     /// Si la fila se enseña (algunas dependen del sistema o de la sesión).
-    fn row_shown(&self, r: Row) -> bool {
+    pub(in crate::app) fn row_shown(&self, r: Row) -> bool {
         match r {
             Row::UpdateAuto => crate::update::can_self_install(),
             Row::DevApp => self.logged_in() || self.api.personal_configured(),
@@ -658,7 +662,7 @@ impl App {
         }
     }
 
-    fn row_matches(&self, r: Row, q: &str) -> bool {
+    pub(in crate::app) fn row_matches(&self, r: Row, q: &str) -> bool {
         let v = self.row_view(r);
         let mut hay = fold(&v.title);
         if let Some(s) = &v.sub {
@@ -712,7 +716,7 @@ impl App {
     // ------------------------------------------------------------ una fila
 
     /// Textos y control de una fila, según el estado.
-    fn row_view(&self, r: Row) -> View {
+    pub(in crate::app) fn row_view(&self, r: Row) -> View {
         let s = &self.settings;
         match r {
             Row::Quality => View::new(
@@ -772,7 +776,7 @@ impl App {
                 whole: true,
                 ..View::new(t("Reproducir canciones similares"), Some(t("Al acabarse lo que suena, sigue con canciones parecidas.")), Ctl::Toggle(s.autoplay))
             },
-            Row::DeviceName => View::new(t("Nombre en Spotify Connect"), Some(t("Así aparece Nanofy en tus otros dispositivos y en las Jams.")), Ctl::Field),
+            Row::DeviceName => View::new(t("Nombre en Spotify Connect"), Some(t("Así aparece SpotPlayer en tus otros dispositivos y en las Jams.")), Ctl::Field),
             Row::MediaKeys => {
                 let sub = if cfg!(windows) {
                     t("Controla la música con el teclado y desde el panel de Windows.")
@@ -799,7 +803,7 @@ impl App {
                 };
                 View::new(
                     t("Caché de audio"),
-                    Some(t("Las canciones descargadas y ya escuchadas se guardan aquí.")),
+                    Some(t("Aquí se guardan las canciones que has escuchado, para que volver a ponerlas empiece al instante y no gaste datos.")),
                     Ctl::Slider { frac: mb.min(CACHE_MAX_MB) as f32 / CACHE_MAX_MB as f32, value: fmt_cache(mb) },
                 )
             }
@@ -834,20 +838,20 @@ impl App {
                 View::new(
                     t("Escala de la interfaz"),
                     Some(t("Agranda o achica el texto y los controles.")),
-                    Ctl::Slider { frac: (z - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN), value: format!("{:.0} %", z * 100.0) },
+                    Ctl::Slider { frac: (z - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN), value: tr!("{} %", format!("{:.0}", z * 100.0)) },
                 )
             }
             Row::Library => {
                 if let Some(_c) = &self.web_chain {
                     View::new(
                         t("Esperando al navegador…"),
-                        Some(t("Permite que Nanofy lea tu biblioteca en la pestaña que se abrió.")),
+                        Some(t("Permite que SpotPlayer lea tu biblioteca en la pestaña que se abrió.")),
                         Ctl::Buttons(vec![(t("Cancelar").to_string(), false), (t("Abrir de nuevo").to_string(), false)]),
                     )
                 } else if self.api.web_configured() {
                     View::new(
                         t("Conectada con Spotify"),
-                        Some(t("Nanofy lee tus playlists, carpetas y Me gusta, y busca en todo el catálogo.")),
+                        Some(t("SpotPlayer lee tus playlists, carpetas y Me gusta, y busca en todo el catálogo.")),
                         Ctl::Buttons(vec![(t("Desconectar").to_string(), false)]),
                     )
                 } else {
@@ -855,7 +859,7 @@ impl App {
                         on: self.logged_in(),
                         ..View::new(
                             t("Biblioteca sin conectar"),
-                            Some(t("Autoriza tu cuenta en el navegador (una sola vez). No necesitas crear ninguna app.")),
+                            Some(t("Autoriza tu cuenta en el navegador, una sola vez. Spotify está rechazando esta conexión ahora mismo.")),
                             Ctl::Buttons(vec![(t("Conectar con Spotify").to_string(), true)]),
                         )
                     }
@@ -872,7 +876,7 @@ impl App {
             }
             Row::UpdateCheck => View {
                 whole: true,
-                ..View::new(t("Buscar versiones nuevas"), Some(t("Al abrir Nanofy y cada pocas horas.")), Ctl::Toggle(s.update_check))
+                ..View::new(t("Buscar versiones nuevas"), Some(t("Al abrir SpotPlayer y cada pocas horas.")), Ctl::Toggle(s.update_check))
             },
             Row::UpdateAuto => View {
                 on: s.update_check,
@@ -1105,7 +1109,7 @@ impl App {
     }
 
     /// Hace lo pedido en una fila.
-    fn row_event(&mut self, ctx: &egui::Context, row: Row, e: Event) {
+    pub(in crate::app) fn row_event(&mut self, ctx: &egui::Context, row: Row, e: Event) {
         match (row, e) {
             (Row::Normalize, Event::Toggle) => self.apply_setting(ctx, |s| s.normalisation = !s.normalisation),
             (Row::Loudness, Event::Choose(i)) => self.apply_setting(ctx, |s| s.loudness = [Loudness::Loud, Loudness::Normal, Loudness::Quiet][i.min(2)]),
@@ -1242,7 +1246,7 @@ impl App {
 
     /// Dispositivo de salida y su frecuencia: el abierto si ya sonó algo; si no, el predeterminado
     /// del sistema (el que se abrirá).
-    fn output_now(&self) -> Option<(String, u32)> {
+    pub(in crate::app) fn output_now(&self) -> Option<(String, u32)> {
         let out = crate::backend::audio_output();
         if out.rate > 0 {
             let name = crate::backend::audio_output_name().unwrap_or_else(|| t("Dispositivo predeterminado").to_string());
@@ -1252,7 +1256,7 @@ impl App {
     }
 
     /// Mira de vez en cuando el dispositivo predeterminado (en otro hilo: tarda unos milisegundos).
-    fn probe_output(&mut self) {
+    pub(in crate::app) fn probe_output(&mut self) {
         let ui = &mut self.settings_ui;
         if let Some(rx) = &ui.output_rx {
             match rx.try_recv() {
@@ -1355,28 +1359,7 @@ impl App {
         let cy = r.center().y;
         let id = ui.id().with("settings_profile");
         let auth = self.auth.clone();
-        let (title, sub, button): (String, String, Option<(String, bool)>) = match &auth {
-            Auth::LoggedIn { .. } => {
-                let product = self.user.as_ref().and_then(|u| u.product.clone()).unwrap_or_default();
-                let plan = match product.as_str() {
-                    "premium" => "Spotify Premium".to_string(),
-                    "free" | "open" => "Spotify Free".to_string(),
-                    "" => String::new(),
-                    other => format!("Spotify {other}"),
-                };
-                (self.display_name(), plan, Some((t("Cerrar sesión").to_string(), false)))
-            }
-            Auth::LoggingIn => {
-                let cancelling = self.login_cancelling();
-                (
-                    t("Iniciando sesión").to_string(),
-                    t("Completa el inicio de sesión en el navegador").to_string(),
-                    Some(((if cancelling { t("Cancelando…") } else { t("Cancelar") }).to_string(), false)),
-                )
-            }
-            Auth::Connecting { .. } => (self.display_name(), t("Conectando con Spotify…").to_string(), None),
-            Auth::LoggedOut => (t("Sin sesión").to_string(), t("Inicia sesión para escuchar y ver tu biblioteca.").to_string(), Some((t("Iniciar sesión").to_string(), true))),
-        };
+        let (title, sub, button) = self.profile_view();
         // Foto (o un círculo con la silueta) y nombre: abren tu perfil.
         let my_id = self.my_id().map(|s| s.to_string()).filter(|_| matches!(auth, Auth::LoggedIn { .. }));
         let img = my_id
@@ -1408,25 +1391,65 @@ impl App {
             text_on_baseline(&painter, pos2(text_x + 1.0, r.min.y + 77.0), g, k.sub);
         }
         if let Some((label, primary)) = button {
-            let enabled = !(matches!(auth, Auth::LoggingIn) && self.login_cancelling());
+            let enabled = self.profile_button_enabled();
             if pill_button(ui, id.with("button"), r.max.x - RIGHT, cy, &label, primary, enabled, k).clicked() {
-                match auth {
-                    Auth::LoggedIn { .. } => {
-                        self.backend.send(crate::backend::Cmd::Logout);
-                        self.go(Page::Home);
-                    }
-                    Auth::LoggingIn => self.cancel_login(),
-                    Auth::LoggedOut => self.login(),
-                    Auth::Connecting { .. } => {}
-                }
+                self.profile_button();
             }
         }
     }
 
+    /// The profile row's text: name (or state), plan (or what's happening) and its button, if
+    /// any (with whether it's the main action).
+    pub(in crate::app) fn profile_view(&self) -> (String, String, Option<(String, bool)>) {
+        match &self.auth {
+            Auth::LoggedIn { .. } => {
+                let product = self.user.as_ref().and_then(|u| u.product.clone()).unwrap_or_default();
+                let plan = match product.as_str() {
+                    "premium" => "Spotify Premium".to_string(),
+                    "free" | "open" => "Spotify Free".to_string(),
+                    "" => String::new(),
+                    other => format!("Spotify {other}"),
+                };
+                (self.display_name(), plan, Some((t("Cerrar sesión").to_string(), false)))
+            }
+            Auth::LoggingIn => {
+                let canceling = self.login_cancelling();
+                (
+                    t("Iniciando sesión").to_string(),
+                    t("Completa el inicio de sesión en el navegador").to_string(),
+                    Some(((if canceling { t("Cancelando…") } else { t("Cancelar") }).to_string(), false)),
+                )
+            }
+            Auth::Connecting { .. } => (self.display_name(), t("Conectando con Spotify…").to_string(), None),
+            Auth::LoggedOut => (t("Sin sesión").to_string(), t("Inicia sesión para escuchar y ver tu biblioteca.").to_string(), Some((t("Iniciar sesión").to_string(), true))),
+        }
+    }
+
+    pub(in crate::app) fn profile_button_enabled(&self) -> bool {
+        !(matches!(self.auth, Auth::LoggingIn) && self.login_cancelling())
+    }
+
+    /// The profile row's button: Log out, Cancel (a login waiting on the browser) or Log in.
+    pub(in crate::app) fn profile_button(&mut self) {
+        match self.auth {
+            Auth::LoggedIn { .. } => {
+                self.backend.send(crate::backend::Cmd::Logout);
+                self.go(Page::Home);
+            }
+            Auth::LoggingIn => self.cancel_login(),
+            Auth::LoggedOut => self.login(),
+            Auth::Connecting { .. } => {}
+        }
+    }
+
+    /// Whether the account is a free one (Spotify doesn't let external clients play for it).
+    pub(in crate::app) fn free_account(&self) -> bool {
+        matches!(self.auth, Auth::LoggedIn { .. }) && self.user.as_ref().and_then(|u| u.product.as_deref()).is_some_and(|p| p == "free" || p == "open")
+    }
+
     /// Debajo de la tarjeta de la cuenta, si es gratuita: Spotify no deja reproducir.
     fn free_account_note(&self, ui: &mut egui::Ui, x0: f32, card_w: f32, k: &Ink) {
-        let free = matches!(self.auth, Auth::LoggedIn { .. }) && self.user.as_ref().and_then(|u| u.product.as_deref()).is_some_and(|p| p == "free" || p == "open");
-        if !free {
+        if !self.free_account() {
             return;
         }
         let g = ui.painter().layout(t("Con una cuenta gratuita Spotify no permite reproducir música en clientes externos.").to_string(), theme::regular(SUB_FONT), k.warn, card_w);
@@ -1592,47 +1615,49 @@ impl App {
         let label = if personal { t("Reconectar app") } else { t("Conectar mi app") };
         // SpotPlayer: a Connect with Spotify sign-in waiting on the browser (the one that fails)
         // doesn't block this; it's canceled on click.
-        let can = (!self.web_busy || self.web_chain.is_some()) && typed.len() >= 16;
+        let can = self.can_connect_personal(&typed);
         // `pill_button` va anclado por su borde derecho: justo detrás del campo.
         let wl = painter.layout_no_wrap(label.to_string(), theme::regular(14.5), Color32::WHITE).size().x + 36.0;
         let bx = field.max.x + 12.0 + wl.round();
         let connect = pill_button(ui, id.with("connect"), bx, fy, label, true, can, k);
         if connect.clicked() {
-            self.cancel_web_chain();
-            self.settings.client_id = typed.clone();
-            self.draft.client_id = typed.clone();
-            self.settings.save(&self.paths);
-            self.web_busy = true;
-            self.status(t("Se ha abierto el navegador para autorizar tu app…"));
-            self.api.send(crate::api::Req::WebConnectPersonal(typed));
+            self.connect_personal_app(typed);
         }
         if personal {
             let wq = painter.layout_no_wrap(t("Quitar").to_string(), theme::regular(14.5), Color32::WHITE).size().x + 36.0;
             if pill_button(ui, id.with("remove"), bx + 8.0 + wq.round(), fy, t("Quitar"), false, !self.web_busy, k).clicked() {
-                self.web_busy = true;
-                self.api.send(crate::api::Req::WebDisconnectPersonal);
+                self.remove_personal_app();
             }
         }
+    }
+
+    /// Connect my app can go: 16 or more characters typed, and nothing else waiting on the
+    /// browser but a Connect with Spotify sign-in (which it cancels).
+    pub(in crate::app) fn can_connect_personal(&self, typed: &str) -> bool {
+        (!self.web_busy || self.web_chain.is_some()) && typed.trim().len() >= 16
+    }
+
+    /// Saves the Client ID and opens the browser to authorize the user's own app.
+    pub(in crate::app) fn connect_personal_app(&mut self, typed: String) {
+        let typed = typed.trim().to_string();
+        self.cancel_web_chain();
+        self.settings.client_id = typed.clone();
+        self.draft.client_id = typed.clone();
+        self.settings.save(&self.paths);
+        self.web_busy = true;
+        self.status(t("Se ha abierto el navegador para autorizar tu app…"));
+        self.api.send(crate::api::Req::WebConnectPersonal(typed));
+    }
+
+    pub(in crate::app) fn remove_personal_app(&mut self) {
+        self.web_busy = true;
+        self.api.send(crate::api::Req::WebDisconnectPersonal);
     }
 
     /// Información técnica, desplegada: memoria, portadas, último fotograma, teclas multimedia y
     /// dónde están los ajustes y la caché.
     fn tech_info_body(&mut self, ui: &mut egui::Ui, x0: f32, card_w: f32, k: &Ink) {
-        self.refresh_mem();
-        let mut lines: Vec<String> = Vec::new();
-        if let Some(m) = self.mem_mb {
-            let (n_img, img_mb) = (self.images.resident(), self.images.resident_bytes() as f64 / (1024.0 * 1024.0));
-            lines.push(tr!(
-                "Memoria en uso {} MB · {} portadas en memoria ({} MB) · último fotograma {} ms",
-                format!("{m:.0}"),
-                n_img,
-                crate::i18n::decimal(format!("{img_mb:.1}")),
-                crate::i18n::decimal(format!("{:.1}", self.frame_ms))
-            ));
-        }
-        lines.push(tr!("Teclas multimedia: {}", if self.media.active() { t("activas") } else { t("no disponibles") }));
-        lines.push(tr!("Ajustes: {}", self.paths.settings_file().display()));
-        lines.push(tr!("Caché: {}", self.paths.cache_dir.display()));
+        let lines = self.tech_info_lines();
         let painter = ui.painter().clone();
         let inner = card_w - TEXT_X - RIGHT;
         let galleys: Vec<_> = lines.into_iter().map(|l| painter.layout(l, theme::regular(SUB_FONT), k.sub, inner)).collect();
@@ -1648,6 +1673,27 @@ impl App {
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
     }
 
+    /// Technical information's lines: memory, covers, last frame, media keys, where settings and
+    /// the cache are.
+    pub(in crate::app) fn tech_info_lines(&mut self) -> Vec<String> {
+        self.refresh_mem();
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(m) = self.mem_mb {
+            let (n_img, img_mb) = (self.images.resident(), self.images.resident_bytes() as f64 / (1024.0 * 1024.0));
+            lines.push(tr!(
+                "Memoria en uso {} MB · {} portadas en memoria ({} MB) · último fotograma {} ms",
+                format!("{m:.0}"),
+                n_img,
+                crate::i18n::decimal(format!("{img_mb:.1}")),
+                crate::i18n::decimal(format!("{:.1}", self.frame_ms))
+            ));
+        }
+        lines.push(tr!("Teclas multimedia: {}", if self.media.active() { t("activas") } else { t("no disponibles") }));
+        lines.push(tr!("Ajustes: {}", self.paths.settings_file().display()));
+        lines.push(tr!("Caché: {}", self.paths.cache_dir.display()));
+        lines
+    }
+
     // ------------------------------------------------------------ desplegables
 
     /// El menú abierto de un desplegable, de cristal como los demás, justo debajo de él.
@@ -1657,26 +1703,7 @@ impl App {
             self.settings_ui.dropdown = None;
             return;
         };
-        // Opciones: (texto, elegida, se puede elegir, nota debajo).
-        let options: Vec<(String, bool, bool, Option<&str>)> = match which {
-            Drop::Quality => {
-                let mut v: Vec<_> = [Quality::Low, Quality::Normal, Quality::High]
-                    .iter()
-                    .map(|q| (q.label().to_string(), *q == self.settings.quality, true, None))
-                    .collect();
-                // Sin pérdida no se puede: los FLAC de Spotify van tras su DRM.
-                v.push((t("Sin pérdida (FLAC)").to_string(), false, false, Some(t("Solo en las apps de Spotify"))));
-                v
-            }
-            Drop::Language => {
-                let mut v = vec![(t("Automático").to_string(), self.settings.language == "auto" || self.settings.language.is_empty(), true, None)];
-                v.extend(crate::i18n::languages().into_iter().map(|(code, name)| {
-                    let on = self.settings.language == code;
-                    (name, on, true, None)
-                }));
-                v
-            }
-        };
+        let options = self.dropdown_options(which);
         let painter_font = theme::semilight(15.5);
         let measure = ctx.fonts_mut(|f| options.iter().map(|o| f.layout_no_wrap(o.0.clone(), painter_font.clone(), Color32::WHITE).size().x).fold(0.0f32, f32::max));
         let row_h = 40.0;
@@ -1739,15 +1766,43 @@ impl App {
             self.settings_ui.dropdown = None;
         }
         if let Some(i) = chosen {
-            match which {
-                Drop::Quality => {
-                    let q = [Quality::Low, Quality::Normal, Quality::High][i.min(2)];
-                    self.apply_setting(ctx, |s| s.quality = q);
-                }
-                Drop::Language => {
-                    let code = if i == 0 { "auto".to_string() } else { crate::i18n::languages().get(i - 1).map(|(c, _)| c.clone()).unwrap_or_else(|| "auto".into()) };
-                    self.apply_setting(ctx, |s| s.language = code);
-                }
+            self.choose_dropdown(ctx, which, i);
+        }
+    }
+
+    /// A dropdown's options: (text, chosen, can be chosen, note under it).
+    pub(in crate::app) fn dropdown_options(&self, which: Drop) -> Vec<(String, bool, bool, Option<&'static str>)> {
+        match which {
+            Drop::Quality => {
+                let mut v: Vec<_> = [Quality::Low, Quality::Normal, Quality::High]
+                    .iter()
+                    .map(|q| (q.label().to_string(), *q == self.settings.quality, true, None))
+                    .collect();
+                // Sin pérdida no se puede: los FLAC de Spotify van tras su DRM.
+                v.push((t("Sin pérdida (FLAC)").to_string(), false, false, Some(t("Solo en las apps de Spotify"))));
+                v
+            }
+            Drop::Language => {
+                let mut v = vec![(t("Automático").to_string(), self.settings.language == "auto" || self.settings.language.is_empty(), true, None)];
+                v.extend(crate::i18n::languages().into_iter().map(|(code, name)| {
+                    let on = self.settings.language == code;
+                    (name, on, true, None)
+                }));
+                v
+            }
+        }
+    }
+
+    /// Option `i` of a dropdown was chosen.
+    pub(in crate::app) fn choose_dropdown(&mut self, ctx: &egui::Context, which: Drop, i: usize) {
+        match which {
+            Drop::Quality => {
+                let q = [Quality::Low, Quality::Normal, Quality::High][i.min(2)];
+                self.apply_setting(ctx, |s| s.quality = q);
+            }
+            Drop::Language => {
+                let code = if i == 0 { "auto".to_string() } else { crate::i18n::languages().get(i - 1).map(|(c, _)| c.clone()).unwrap_or_else(|| "auto".into()) };
+                self.apply_setting(ctx, |s| s.language = code);
             }
         }
     }
@@ -1764,7 +1819,7 @@ impl App {
         self.settings_ui.image_usage_rx = Some(rx);
     }
 
-    fn poll_image_usage(&mut self) {
+    pub(in crate::app) fn poll_image_usage(&mut self) {
         if self.settings_ui.image_usage.is_none() && self.settings_ui.image_usage_rx.is_none() {
             self.refresh_image_usage();
         }

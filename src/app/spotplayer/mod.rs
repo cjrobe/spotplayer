@@ -7,7 +7,7 @@
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
 //! and an artist's page (`artists.rs`), search results (`search.rs`, which also draws the title
-//! bar's search field and its dropdown). Pages
+//! bar's search field and its dropdown), Settings (`settings.rs`). Pages
 //! without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
 //! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
@@ -18,6 +18,7 @@ mod dock;
 pub mod icons;
 mod playlist;
 mod search;
+mod settings;
 mod transport;
 
 use std::collections::HashSet;
@@ -251,6 +252,8 @@ impl App {
                     self.sp_artists(ui, rect);
                 } else if self.page() == &Page::Search && self.signed_in() {
                     self.sp_search_page(ui, rect);
+                } else if self.page() == &Page::Settings {
+                    self.sp_settings(ui, rect);
                 } else {
                     self.legacy_page(ui);
                 }

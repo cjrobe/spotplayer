@@ -45,6 +45,12 @@ pub enum Icon {
     Minimize,
     Maximize,
     Close,
+    /// Settings' categories: Device, Appearance, About.
+    Monitor,
+    Contrast,
+    Info,
+    /// The check in a settings checkbox and beside a dropdown's chosen option.
+    Tick,
 }
 
 /// Paints `icon` centered at `c`, `s` times its mockup size, in `color`.
@@ -221,6 +227,26 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(-6.0, -6.0), (6.0, 6.0)], 1.6);
             line(&[(6.0, -6.0), (-6.0, 6.0)], 1.6);
         }
+        Icon::Monitor => {
+            p.rect_stroke(Rect::from_min_size(at(-8.0, -7.0), vec2(16.0 * s, 11.0 * s)), s, Stroke::new(1.6 * s, color), egui::StrokeKind::Middle);
+            line(&[(0.0, 4.0), (0.0, 7.5)], 1.6);
+            line(&[(-4.0, 8.0), (4.0, 8.0)], 1.6);
+        }
+        Icon::Contrast => {
+            ring(0.0, 0.0, 7.5, 1.6);
+            // The right half filled: the mockup's arc from the top to the bottom.
+            let half: Vec<Pos2> = (0..=16).map(|i| {
+                let a = std::f32::consts::PI * (i as f32 / 16.0 - 0.5);
+                at(7.5 * a.cos(), 7.5 * a.sin())
+            }).collect();
+            p.add(Shape::convex_polygon(half, color, Stroke::NONE));
+        }
+        Icon::Info => {
+            ring(0.0, 0.0, 7.5, 1.6);
+            dot(0.0, -3.6, 1.1);
+            line(&[(0.0, -0.8), (0.0, 4.6)], 1.7);
+        }
+        Icon::Tick => line(&[(-4.5, 0.2), (-1.5, 3.2), (4.5, -3.2)], 1.8),
     }
 }
 

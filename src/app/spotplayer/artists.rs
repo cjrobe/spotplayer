@@ -247,7 +247,7 @@ fn merge(groups: &[(usize, Vec<&str>)], date: impl Fn(&str) -> Option<String>, o
 }
 
 /// "The Lantern Fleet" → "LF": the initials a missing picture shows.
-fn initials(name: &str) -> String {
+pub(super) fn initials(name: &str) -> String {
     name.split_whitespace().filter(|w| *w != "The" && *w != "&").take(2).filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect()
 }
 

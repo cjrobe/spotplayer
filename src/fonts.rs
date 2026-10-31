@@ -69,6 +69,21 @@ const FALLBACKS: &[&str] = &[
     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
 ];
 
+/// SpotPlayer: monospace for the Redirect URI and the Client ID in Settings → Account (the mockups
+/// set them in Consolas). Without one, egui's own monospace (`theme::mono`).
+#[cfg(target_os = "windows")]
+const MONO: &[&str] = &["C:/Windows/Fonts/consola.ttf"];
+#[cfg(target_os = "macos")]
+const MONO: &[&str] = &["/System/Library/Fonts/Menlo.ttc"];
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const MONO: &[&str] = &[
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+];
+
+/// Whether the "mono" family has a font (`theme::mono` falls back to egui's otherwise).
+pub static MONO_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn map(path: &str) -> Option<&'static [u8]> {
     let file = File::open(path).ok()?;
     // SAFETY: los archivos de fuente del sistema no cambian mientras la app está abierta.
@@ -212,6 +227,17 @@ pub fn install_system_fonts(ctx: &egui::Context) {
             ],
         ));
         added += 1;
+    }
+    if let Some(m) = MONO.iter().find_map(|p| map(p)) {
+        ctx.add_font(FontInsert::new(
+            "spotplayer-mono",
+            FontData::from_static(m),
+            vec![InsertFontFamily {
+                family: family("mono"),
+                priority: FontPriority::Highest,
+            }],
+        ));
+        MONO_LOADED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     log::info!("fuentes del sistema: principal={primary_ok}, respaldo={added}");
 }

@@ -280,7 +280,7 @@ Imágenes,Images
 "Spotify nativo, en unos pocos MB.","Native Spotify, in just a few MB."
 Iniciar sesión con Spotify,Log in with Spotify
 Completa el inicio de sesión en el navegador,Finish logging in in your browser
-Cancelando…,Cancelling…
+Cancelando…,Canceling…
 El inicio de sesión se hace en la web de Spotify (OAuth con PKCE); Nanofy nunca ve tu contraseña. Spotify te pedirá permiso dos veces seguidas: para reproducir y para leer tu biblioteca (no hace falta crear ninguna app). Para reproducir música hace falta Premium.,You log in on Spotify's website (OAuth with PKCE); Nanofy never sees your password. Spotify will ask for permission twice in a row: to play and to read your library (no need to create any app). Playing music requires Premium.
 El inicio de sesión se hace en la web de Spotify (OAuth con PKCE); Nanofy nunca ve tu contraseña. Para reproducir música hace falta Premium.,You log in on Spotify's website (OAuth with PKCE); Nanofy never sees your password. Playing music requires Premium.
 Editar…,Edit…
@@ -455,7 +455,7 @@ Elegir…,Choose…
 imagen,image
 Quitar,Remove
 o arrastra un JPG/PNG aquí,or drag a JPG/PNG here
-Nanofy {} disponible,Nanofy {} available
+Nanofy {} disponible,SpotPlayer {} available
 Instalando la versión nueva…,Installing the new version…
 Tienes la {}. Descarga el zip nuevo y sustituye el ejecutable.,You have {}. Download the new zip and replace the executable.
 Descargando Nanofy {},Downloading Nanofy {}
@@ -472,7 +472,7 @@ Tienes la {}. {},You have {}. {}
 Tienes la {}. Se descarga en segundos y solo tendrás que reiniciar.,You have {}. It downloads in seconds and you'll only have to restart.
 Instalar,Install
 Instalando la versión nueva,Installing the new version
-Nanofy {} lista,Nanofy {} ready
+Nanofy {} lista,SpotPlayer {} ready
 Tu biblioteca,Your Library
 "Ajustes (Ctrl+,)","Settings (Ctrl+,)"
 Buscar,Search
@@ -611,7 +611,7 @@ Actualizaciones,Updates
 Desactivada,Off
 Buscar en Ajustes,Search settings
 Ningún ajuste coincide con «{}».,No settings match “{}”.
-"Nanofy es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.","Nanofy is an independent project and isn't affiliated with Spotify. It uses librespot for playback and egui for the interface, drawn by the CPU."
+"SpotPlayer es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.","SpotPlayer is an independent project and isn't affiliated with Spotify. It uses librespot for playback and egui for the interface, drawn by the CPU."
 Calidad de audio,Audio quality
 "Ogg Vorbis, el mismo formato que la app de escritorio de Spotify.","Ogg Vorbis, the same format as Spotify's desktop app."
 Normalizar volumen,Normalize volume
@@ -632,7 +632,7 @@ También entre canciones de un mismo álbum,Also between songs from the same alb
 "Spotify no lo hace, para respetar las transiciones del artista.","Spotify doesn't, to respect the artist's transitions."
 "Al acabarse lo que suena, sigue con canciones parecidas.","When what's playing runs out, keep going with similar songs."
 Nombre en Spotify Connect,Spotify Connect name
-Así aparece Nanofy en tus otros dispositivos y en las Jams.,This is how Nanofy appears on your other devices and in Jams.
+Así aparece SpotPlayer en tus otros dispositivos y en las Jams.,This is how SpotPlayer appears on your other devices and in Jams.
 Controla la música con el teclado y desde el panel de Windows.,Control the music with the keyboard and from the Windows panel.
 Controla la música con el teclado y desde el Centro de control.,Control the music with the keyboard and from Control Center.
 Controla la música con el teclado y desde el sistema.,Control the music with the keyboard and from the system.
@@ -642,7 +642,7 @@ Prepara la canción sobre la que pasas el ratón para que suene al instante.,Pre
 Límite de fotogramas,Frame limit
 Solo durante animaciones; en reposo no se repinta.,Only during animations; nothing is redrawn when idle.
 Caché de audio,Audio cache
-Las canciones descargadas y ya escuchadas se guardan aquí.,Downloaded and already played songs are stored here.
+"Aquí se guardan las canciones que has escuchado, para que volver a ponerlas empiece al instante y no gaste datos.","Songs you've played are kept here, so replaying them starts instantly and uses no data."
 {} portadas · {},{} covers · {}
 Calculando…,Calculating…
 Caché de imágenes,Image cache
@@ -655,19 +655,20 @@ Lo que falte en un idioma se ve en español.,Anything missing in a language is s
 Tema,Theme
 Escala de la interfaz,Interface scale
 Agranda o achica el texto y los controles.,Makes text and controls bigger or smaller.
+{} %,{}%
 Esperando al navegador…,Waiting for the browser…
-Permite que Nanofy lea tu biblioteca en la pestaña que se abrió.,Let Nanofy read your library in the tab that opened.
+Permite que SpotPlayer lea tu biblioteca en la pestaña que se abrió.,Let SpotPlayer read your library in the tab that opened.
 Abrir de nuevo,Open again
 Conectada con Spotify,Connected with Spotify
-"Nanofy lee tus playlists, carpetas y Me gusta, y busca en todo el catálogo.","Nanofy reads your playlists, folders and Liked Songs, and searches the whole catalog."
+"SpotPlayer lee tus playlists, carpetas y Me gusta, y busca en todo el catálogo.","SpotPlayer reads your playlists, folders and Liked Songs, and searches the whole catalog."
 Desconectar,Disconnect
 Biblioteca sin conectar,Library not connected
-Autoriza tu cuenta en el navegador (una sola vez). No necesitas crear ninguna app.,Authorize your account in the browser (just once). You don't need to create any app.
+"Autoriza tu cuenta en el navegador, una sola vez. Spotify está rechazando esta conexión ahora mismo.","Authorize your account in the browser, once. Spotify is refusing this connection right now."
 Conectada. Las lecturas usan la cuota de tu app.,Connected. Reads use your app's quota.
 "Si «Conectar con Spotify» falla, conecta tu biblioteca con tu propia app.","If “Connect with Spotify” fails, connect your library through your own app."
 Tu propia app de desarrollador,Your own developer app
 Buscar versiones nuevas,Check for new versions
-Al abrir Nanofy y cada pocas horas.,When Nanofy opens and every few hours.
+Al abrir SpotPlayer y cada pocas horas.,When SpotPlayer opens and every few hours.
 En esta copia (de desarrollo o de pruebas) no se aplica: las versiones nuevas se avisan con «Instalar».,Not applied in this copy (development or testing): new versions are offered with “Install”.
 Actualizar automáticamente,Update automatically
 Descarga las versiones nuevas en segundo plano; solo tendrás que pulsar Reiniciar.,Downloads new versions in the background; you'll only have to click Restart.
@@ -926,3 +927,5 @@ redirección sin dirección: {},redirect without address: {}
 no se pudo escuchar en {}: {},couldn't listen on {}: {}
 Spotify no aceptó la autorización ({}),Spotify didn't accept the authorization ({})
 no se pudo renovar el token de la Web API: {},couldn't refresh the Web API token: {}
+Redirect URI,Redirect URI
+Client ID,Client ID

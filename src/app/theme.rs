@@ -164,6 +164,20 @@ pub mod sp {
     /// A result already in your library: the filled ring and its check.
     pub const SAVED_FILL: Color32 = Color32::from_rgb(0x3d, 0x3d, 0x3d);
     pub const SAVED_CHECK: Color32 = Color32::from_rgb(0xe6, 0xe6, 0xe6);
+
+    // --- Settings
+    /// A text field's edge (its face is `FIELD`).
+    pub const FIELD_EDGE: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+    /// A dropdown's face (`MENU_HOVER` while it's open).
+    pub const DROPDOWN: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    /// A checkbox's box and its edge (the check is `TEXT`).
+    pub const CHECKBOX: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
+    pub const CHECKBOX_EDGE: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
+    /// A settings slider's filled part, gray: yellow stays with playback (its line is
+    /// `SEEK_TRACK`, its knob `SEEK_KNOB`).
+    pub const SLIDER_FILL: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
+    /// The disc behind the profile's initials.
+    pub const AVATAR: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
 }
 
 #[derive(Clone, Copy)]
@@ -269,6 +283,16 @@ pub fn semibold(size: f32) -> FontId {
 /// Semiligera (Segoe UI Semilight): el menú de los tres puntos del reproductor.
 pub fn semilight(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semilight".into()))
+}
+
+/// Monospace for the Redirect URI and the Client ID: the system's (Consolas, Menlo, DejaVu Sans
+/// Mono) when one loaded, egui's own otherwise.
+pub fn mono(size: f32) -> FontId {
+    if crate::fonts::MONO_LOADED.load(std::sync::atomic::Ordering::Relaxed) {
+        FontId::new(size, FontFamily::Name("mono".into()))
+    } else {
+        FontId::monospace(size)
+    }
 }
 
 pub fn regular(size: f32) -> FontId {
