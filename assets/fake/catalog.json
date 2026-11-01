@@ -145,7 +145,12 @@
     "unqqs80mmtW5Dgr15vcLF3",
     "fkgHEqPs7ES68Mn8sj5PJ7"
    ],
-   "key": "harbor"
+   "key": "harbor",
+   "released": "2019-03-08",
+   "genres": [
+    "Indie folk",
+    "chamber pop"
+   ]
   },
   {
    "id": "UmWhwboWlPg9q8J9vU14ve",
@@ -440,7 +445,11 @@
     "VcxeT6OdJmguEfQnU6FgS0",
     "eTZDWPxojQqyB0KiFsElur"
    ],
-   "key": "northbound"
+   "key": "northbound",
+   "released": "2022-06-03",
+   "genres": [
+    "Indie folk"
+   ]
   },
   {
    "id": "VxBT1gCqMWPElALoo8Z8UV",

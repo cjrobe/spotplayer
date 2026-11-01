@@ -6,9 +6,9 @@
 //! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
 //! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
-//! and an artist's page (`artists.rs`), search results (`search.rs`, which also draws the title
-//! bar's search field and its dropdown), Settings (`settings.rs`). Pages
-//! without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
+//! and an artist's page (`artists.rs`), a release opened as a page (`release.rs`), search
+//! results (`search.rs`, which also draws the title bar's search field and its dropdown),
+//! Settings (`settings.rs`). Pages without a SpotPlayer view yet draw through `legacy_page`. There is no Home: whatever
 //! would land on Nanofy's (launch, the Home shortcut, closing the main view) opens Albums.
 
 mod albums;
@@ -17,6 +17,7 @@ mod connect;
 mod dock;
 pub mod icons;
 mod playlist;
+mod release;
 mod search;
 mod settings;
 mod transport;
@@ -60,6 +61,8 @@ pub struct State {
     pub playlist: playlist::PlaylistState,
     pub artists: artists::ArtistsState,
     pub search: search::SearchState,
+    /// (album id, track index) of the selected song on the release page.
+    pub release_selected: Option<(String, usize)>,
     pub scrub: transport::Scrub,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
@@ -250,6 +253,8 @@ impl App {
                     self.sp_playlist(ui, rect);
                 } else if matches!(self.page(), Page::Artists | Page::Artist(_)) && self.signed_in() {
                     self.sp_artists(ui, rect);
+                } else if let (Page::Album(id), true) = (self.page().clone(), self.signed_in()) {
+                    self.sp_release(ui, rect, &id);
                 } else if self.page() == &Page::Search && self.signed_in() {
                     self.sp_search_page(ui, rect);
                 } else if self.page() == &Page::Settings {
@@ -462,8 +467,11 @@ impl App {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             label_row(ui, "LIBRARY", 40.0, None);
             for (name, count, icon, page) in rows {
-                // An artist's page belongs to Artists: the index stays beside it.
-                let on = current == page || (page == Page::Artists && matches!(current, Page::Artist(_)));
+                // An artist's page belongs to Artists: the index stays beside it. A release you
+                // saved belongs to Albums (22: one you didn't leaves nothing current).
+                let on = current == page
+                    || (page == Page::Artists && matches!(current, Page::Artist(_)))
+                    || (page == Page::Albums && matches!(&current, Page::Album(id) if self.saved_albums.iter().any(|a| &a.id == id)));
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
                 let p = ui.painter();
                 if on {

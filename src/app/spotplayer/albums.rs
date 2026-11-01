@@ -74,23 +74,37 @@ pub(super) fn band_height(n: usize, cover: f32) -> f32 {
     (n as f32 * ROW + 28.0).max(18.0 + cover + 80.0) + 14.0
 }
 
-/// Whose selection a band's songs belong to: the Albums page's or the artist page's.
+/// Whose selection a band's songs belong to: the Albums page's, the artist page's or the
+/// release page's.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum BandOwner {
     Albums,
     Artist,
+    Release,
 }
 
-/// How a band looks: the sleeve's size, and whether the facts under it name the artist (the
-/// artist page leaves the name off: it's the page's).
+/// What the facts under the sleeve say.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BandFacts {
+    /// Albums (01): the title, the artist, then year · songs, length.
+    Albums,
+    /// The artist page (04): the title, the year, the songs; the artist is the page's.
+    Artist,
+    /// The release page (21): the title is the page's, so the artist, type · release date,
+    /// songs and length, genres.
+    Release,
+}
+
+/// How a band looks: the sleeve's size, what the facts under it say, and whose selection its
+/// songs belong to.
 #[derive(Clone, Copy)]
 pub(super) struct BandStyle {
     pub cover: f32,
-    pub show_artist: bool,
+    pub facts: BandFacts,
     pub owner: BandOwner,
 }
 
-const ALBUMS_BAND: BandStyle = BandStyle { cover: COVER, show_artist: true, owner: BandOwner::Albums };
+const ALBUMS_BAND: BandStyle = BandStyle { cover: COVER, facts: BandFacts::Albums, owner: BandOwner::Albums };
 
 impl App {
     pub(in crate::app) fn sp_albums(&mut self, ui: &mut Ui, rect: Rect) {
@@ -309,35 +323,62 @@ impl App {
         let x = at.x;
         let cov = Rect::from_min_size(pos2(x + left, at.y + 18.0), vec2(cover_size, cover_size));
         self.cover_in(ui, album.cover(640), cov, 0);
-        let cresp = ui.interact(cov, Id::new(("sp_album_cover", &album.id)), Sense::click());
-        hand(&cresp);
-        if cresp.clicked() {
-            self.go(Page::Album(album.id.clone()));
+        // The cover opens the release page (on that page it's already open).
+        if style.facts != BandFacts::Release {
+            let cresp = ui.interact(cov, Id::new(("sp_album_cover", &album.id)), Sense::click());
+            hand(&cresp);
+            if cresp.clicked() {
+                self.go(Page::Album(album.id.clone()));
+            }
         }
 
         // The album's facts under the cover.
-        let mut my = cov.max.y + 24.0;
-        text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
-        my += 19.0;
         let minutes: u32 = tracks.iter().map(|t| t.duration_ms).sum::<u32>() / 60_000;
-        if style.show_artist {
-            text(&p, x + left, my, &album.artists_str(), regular(13.0), sp::TEXT_SECONDARY, cover_size + 20.0);
-            my += 19.0;
-            let facts = match (album.year(), tracks.is_empty()) {
-                ("", true) => format!("{n} songs"),
-                ("", false) => format!("{n} songs, {minutes} min"),
-                (y, true) => format!("{y}  ·  {n} songs"),
-                (y, false) => format!("{y}  ·  {n} songs, {minutes} min"),
-            };
-            text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
-        } else {
-            // On the artist page: the year, then the songs, on lines of their own (mockup 04).
-            if !album.year().is_empty() {
-                text(&p, x + left, my, album.year(), regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+        match style.facts {
+            BandFacts::Albums => {
+                let mut my = cov.max.y + 24.0;
+                text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
                 my += 19.0;
+                text(&p, x + left, my, &album.artists_str(), regular(13.0), sp::TEXT_SECONDARY, cover_size + 20.0);
+                my += 19.0;
+                let facts = match (album.year(), tracks.is_empty()) {
+                    ("", true) => format!("{n} songs"),
+                    ("", false) => format!("{n} songs, {minutes} min"),
+                    (y, true) => format!("{y}  ·  {n} songs"),
+                    (y, false) => format!("{y}  ·  {n} songs, {minutes} min"),
+                };
+                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
             }
-            let facts = if tracks.is_empty() { format!("{n} songs") } else { format!("{n} songs, {minutes} min") };
-            text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+            BandFacts::Artist => {
+                // The year, then the songs, on lines of their own (mockup 04).
+                let mut my = cov.max.y + 24.0;
+                text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
+                my += 19.0;
+                if !album.year().is_empty() {
+                    text(&p, x + left, my, album.year(), regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+                    my += 19.0;
+                }
+                let facts = if tracks.is_empty() { format!("{n} songs") } else { format!("{n} songs, {minutes} min") };
+                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+            }
+            BandFacts::Release => {
+                // The title is the page's: the artist, type and date, songs and length, genres (21).
+                let mut my = cov.max.y + 26.0;
+                text(&p, x + left, my, &album.artists_str(), regular(13.5), sp::TEXT, cover_size + 10.0);
+                my += 21.0;
+                let date = release_date_words(album.release_date.as_deref());
+                let kind = release_kind(album);
+                let line = if date.is_empty() { kind.to_string() } else { format!("{kind} · {date}") };
+                text(&p, x + left, my, &line, regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
+                my += 18.0;
+                let songs = if n == 1 { "1 song".to_string() } else { format!("{n} songs") };
+                let facts = if tracks.is_empty() { songs } else { format!("{songs}, {minutes} min") };
+                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
+                my += 18.0;
+                if !album.genres.is_empty() {
+                    text(&p, x + left, my, &genres_words(&album.genres), regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
+                }
+            }
         }
 
         // Songs.
@@ -400,6 +441,7 @@ impl App {
         match owner {
             BandOwner::Albums => self.sp.albums.selected.as_ref().is_some_and(|(id, k)| id == album && *k == i),
             BandOwner::Artist => self.sp.artists.band_selected(album, i),
+            BandOwner::Release => self.sp.release_selected.as_ref().is_some_and(|(id, k)| id == album && *k == i),
         }
     }
 
@@ -407,6 +449,7 @@ impl App {
         match owner {
             BandOwner::Albums => self.sp.albums.selected = Some((album.to_string(), i)),
             BandOwner::Artist => self.sp.artists.select_band(album, i),
+            BandOwner::Release => self.sp.release_selected = Some((album.to_string(), i)),
         }
     }
 
@@ -449,6 +492,40 @@ impl App {
     }
 }
 
+/// What kind of release it is, in a word: Album, Single, EP, Compilation.
+pub(super) fn release_kind(a: &Album) -> &'static str {
+    match a.album_type.as_deref() {
+        Some("single") => "Single",
+        Some("ep") => "EP",
+        Some("compilation") => "Compilation",
+        _ => "Album",
+    }
+}
+
+/// "2019-03-08" → "March 8, 2019"; "2019-03" → "March 2019"; "2019" stays.
+pub(super) fn release_date_words(date: Option<&str>) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let Some(d) = date.map(str::trim).filter(|d| !d.is_empty()) else { return String::new() };
+    let mut parts = d.split('-');
+    let year = parts.next().unwrap_or_default();
+    let month = parts.next().and_then(|m| m.parse::<usize>().ok()).filter(|m| (1..=12).contains(m));
+    let day = parts.next().and_then(|m| m.parse::<u32>().ok()).filter(|d| (1..=31).contains(d));
+    match (month, day) {
+        (Some(m), Some(day)) => format!("{} {day}, {year}", MONTHS[m - 1]),
+        (Some(m), None) => format!("{} {year}", MONTHS[m - 1]),
+        _ => year.to_string(),
+    }
+}
+
+/// Genres as one line: "Indie folk, chamber pop" (the first capitalized, the rest as given).
+pub(super) fn genres_words(genres: &[String]) -> String {
+    let mut out = genres.iter().take(3).map(|g| g.to_lowercase()).collect::<Vec<_>>().join(", ");
+    if let Some(c) = out.chars().next() {
+        out.replace_range(..c.len_utf8(), &c.to_uppercase().to_string());
+    }
+    out
+}
+
 /// "Night Shift (feat. Theo Rask)" → "Night Shift": the title without its own credit for the
 /// other artists (shown separately).
 fn without_feat(name: &str) -> &str {
@@ -460,4 +537,18 @@ fn without_feat(name: &str) -> &str {
         .map(|i| name[..i].trim_end())
         .filter(|s| !s.is_empty())
         .unwrap_or(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_dates_in_words() {
+        assert_eq!(release_date_words(Some("2019-03-08")), "March 8, 2019");
+        assert_eq!(release_date_words(Some("2022-06")), "June 2022");
+        assert_eq!(release_date_words(Some("2016")), "2016");
+        assert_eq!(release_date_words(None), "");
+        assert_eq!(genres_words(&["indie folk".into(), "Chamber Pop".into()]), "Indie folk, chamber pop");
+    }
 }

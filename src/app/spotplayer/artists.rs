@@ -22,7 +22,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Pos2, Rect, Sense, Ui};
 
 use super::super::theme::sp;
 use super::super::{Action, App, Page, PlayTarget, LIKED};
-use super::albums::{band_height, BandOwner, BandStyle};
+use super::albums::{band_height, BandFacts, BandOwner, BandStyle};
 use super::icons::{self, Icon};
 use super::{clock, hand, regular, semibold, text, text_end, text_width, Focus};
 use crate::api::Req;
@@ -271,7 +271,7 @@ pub(super) fn type_label(r: &AlbumRef) -> &'static str {
     }
 }
 
-fn album_from_ref(r: &AlbumRef) -> Album {
+pub(super) fn album_from_ref(r: &AlbumRef) -> Album {
     let id = r.id.clone().unwrap_or_default();
     Album {
         uri: r.uri.clone().unwrap_or_else(|| format!("spotify:album:{id}")),
@@ -726,7 +726,7 @@ impl App {
                 if vis(sy, sy + 24.0) {
                     text(ui.painter(), o.x + cov_x, o.y + sy + 18.0, "Saved albums", semibold(14.5), sp::TEXT, 300.0);
                 }
-                let style = BandStyle { cover: BAND_COVER, show_artist: false, owner: BandOwner::Artist };
+                let style = BandStyle { cover: BAND_COVER, facts: BandFacts::Artist, owner: BandOwner::Artist };
                 let mut missing = Vec::new();
                 for (k, &(i, by, h)) in layout.bands.iter().enumerate() {
                     if by + h >= near.min.y && by <= near.max.y && !self.albums.contains_key(&self.saved_albums[i].id) {

@@ -145,6 +145,11 @@ struct CAlbum {
     name: String,
     artist_ids: Vec<String>,
     year: u32,
+    /// The full release date ("2019-03-08"), where the mockups give one (the release page, 21).
+    #[serde(default)]
+    released: Option<String>,
+    #[serde(default)]
+    genres: Vec<String>,
     #[serde(rename = "type")]
     kind: String,
     cover: String,
@@ -229,7 +234,7 @@ impl World {
             uri: Some(format!("spotify:album:{}", a.id)),
             images: vec![image_at(&a.cover, 640)],
             artists: a.artist_ids.iter().map(|id| artist_ref(id)).collect(),
-            release_date: Some(a.year.to_string()),
+            release_date: Some(a.released.clone().unwrap_or_else(|| a.year.to_string())),
             total_tracks: Some(a.tracks.len() as u32),
             album_type: Some(a.kind.clone()),
         };
@@ -267,6 +272,7 @@ impl World {
                     release_date: r.release_date,
                     total_tracks: r.total_tracks,
                     album_type: r.album_type,
+                    genres: a.genres.clone(),
                     tracks: Some(Paging { total: items.len() as u32, items, next: None }),
                     ..Default::default()
                 }
