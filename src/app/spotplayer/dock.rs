@@ -416,6 +416,10 @@ impl App {
                     let band = if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE };
                     p.rect_filled(rect.shrink2(vec2(4.0, 0.0)), CornerRadius::same(2), band);
                 }
+                // An album's line in the queue isn't a song: no hover, no click.
+                if !matches!(line, Line::Album(_)) {
+                    self.song_row_hover(ui, &p, rect, rect.shrink2(vec2(4.0, 0.0)), selected, true);
+                }
                 let sel_text = selected && focus == Focus::Dock;
                 let title_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT };
                 let sub_c = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::DOCK_SUB };
@@ -445,10 +449,8 @@ impl App {
                     }
                 }
                 if !matches!(line, Line::Album(_)) {
-                    if resp.double_clicked() {
-                        clicked = Some((i, true));
-                    } else if resp.clicked() {
-                        clicked = Some((i, false));
+                    if let Some(play) = self.song_click(&resp) {
+                        clicked = Some((i, play));
                     }
                 }
             }

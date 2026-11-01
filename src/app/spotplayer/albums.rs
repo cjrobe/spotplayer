@@ -395,6 +395,7 @@ impl App {
             if selected {
                 p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
             }
+            self.song_row_hover(ui, &p, row, row, selected, false);
             let sel_text = selected && focus == Focus::Page;
             if playing {
                 icons::paint(&p, Icon::Speaker, pos2(row.min.x + 10.0, ty + ROW / 2.0), 0.8, sp::ACCENT_PLAYING);
@@ -415,11 +416,12 @@ impl App {
             }
             let time_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
             text_end(&p, col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), time_c);
-            if resp.clicked() || resp.double_clicked() {
+            let click = self.song_click(&resp);
+            if click.is_some() {
                 self.sp.focus = Focus::Page;
                 self.sp_band_select(style.owner, &album.id, i);
             }
-            if resp.double_clicked() {
+            if click == Some(true) {
                 self.play(PlayTarget::Context { uri: album.uri.clone(), track_uri: Some(t.uri.clone()), index: Some(i as u32), shuffle: self.player.shuffle });
             }
             ty += ROW;

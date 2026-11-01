@@ -179,12 +179,22 @@ impl App {
                 };
                 let pos = egui::pos2(x as f32, y as f32);
                 let mut events = vec![egui::Event::PointerMoved(pos)];
+                // SpotPlayer 18c: `"button": "secondary"` for a right-click, `"mods": ["ctrl",
+                // "shift"]` held with it (they ride on the event, as a click's own modifiers).
+                let mods = cmd.get("mods").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|m| m.as_str()).collect::<Vec<_>>()).unwrap_or_default();
+                let modifiers = egui::Modifiers {
+                    ctrl: mods.contains(&"ctrl"),
+                    command: mods.contains(&"ctrl") || mods.contains(&"command"),
+                    shift: mods.contains(&"shift"),
+                    alt: mods.contains(&"alt"),
+                    ..Default::default()
+                };
                 match op {
                     "button" => events.push(egui::Event::PointerButton {
                         pos,
-                        button: egui::PointerButton::Primary,
+                        button: if s(cmd, "button") == Some("secondary") { egui::PointerButton::Secondary } else { egui::PointerButton::Primary },
                         pressed: cmd.get("pressed").and_then(|v| v.as_bool()).unwrap_or(true),
-                        modifiers: Default::default(),
+                        modifiers,
                     }),
                     "wheel" => events.push(egui::Event::MouseWheel {
                         unit: egui::MouseWheelUnit::Line,

@@ -994,9 +994,11 @@ impl App {
                 let resp = ui.interact(row, Id::new(("sp_artist_liked_row", start + j)), Sense::click());
                 let playing = now_uri.as_deref() == Some(t.uri.as_str());
                 let sel = self.sp.artists.sel == Some(Sel::Liked(t.uri.clone()));
+                let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + LIKED_ROW - 2.0));
                 if sel {
-                    p.rect_filled(Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + LIKED_ROW - 2.0)), CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
+                    p.rect_filled(band, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
+                self.song_row_hover(ui, &p, row, band, sel, false);
                 let sel_text = sel && focus == Focus::Page;
                 let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
                 let base = ty + 20.5;
@@ -1015,10 +1017,8 @@ impl App {
                 text(&p, o.x + c_title, base, &t.name, regular(13.5), title_c, c_album - c_title - 16.0);
                 // Every song here is liked: no heart, as on Liked Songs.
                 text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else { second });
-                if resp.double_clicked() {
-                    clicked = Some((start + j, true));
-                } else if resp.clicked() {
-                    clicked = Some((start + j, false));
+                if let Some(play) = self.song_click(&resp) {
+                    clicked = Some((start + j, play));
                 }
                 ty += LIKED_ROW;
             }
@@ -1228,6 +1228,7 @@ impl App {
                         if tsel {
                             p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                         }
+                        self.song_row_hover(ui, &p, row, row, tsel, false);
                         let st = tsel && focus == Focus::Page;
                         if playing {
                             icons::paint(&p, Icon::Speaker, pos2(row.min.x + 18.0, ty + TRACK_ROW / 2.0), 0.8, sp::ACCENT_PLAYING);
@@ -1239,11 +1240,12 @@ impl App {
                             icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, ty + TRACK_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                         }
                         text_end(&p, o.x + col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
-                        if tresp.clicked() || tresp.double_clicked() {
+                        let click = self.song_click(&tresp);
+                        if click.is_some() {
                             self.sp.focus = Focus::Page;
                             self.sp.artists.sel = Some(Sel::Track(rid.clone(), i));
                         }
-                        if tresp.double_clicked() {
+                        if click == Some(true) {
                             play = Some(PlayTarget::Context { uri: uri.clone(), track_uri: Some(t.uri.clone()), index: Some(i as u32), shuffle: self.player.shuffle });
                         }
                     }

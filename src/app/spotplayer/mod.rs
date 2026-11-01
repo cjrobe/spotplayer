@@ -217,6 +217,68 @@ pub(super) fn hand(r: &egui::Response) {
     }
 }
 
+// ------------------------------------------------------------------------------------ song rows
+
+/// What a click on a song row asks for (18c): `Some(true)` select the song and play it,
+/// `Some(false)` only select it. Double-click mode (`single` off, the default) is as before: a
+/// click selects, a double-click plays. Single-click mode: a plain click plays at once; a Ctrl-,
+/// Shift- or right-click only selects; the later clicks of a double- or triple-click do nothing
+/// more (the first one already played).
+pub(in crate::app) fn song_click(resp: &egui::Response, single: bool) -> Option<bool> {
+    if !single {
+        return if resp.double_clicked() {
+            Some(true)
+        } else if resp.clicked() {
+            Some(false)
+        } else {
+            None
+        };
+    }
+    if resp.secondary_clicked() {
+        return Some(false);
+    }
+    if !resp.clicked() {
+        return None;
+    }
+    let (repeat, held) = resp.ctx.input(|i| {
+        let primary = egui::PointerButton::Primary;
+        let repeat = i.pointer.button_double_clicked(primary) || i.pointer.button_triple_clicked(primary);
+        // Held now, or carried by the click itself (scripted clicks carry them on the event).
+        let held = |m: &egui::Modifiers| m.ctrl || m.shift || m.command;
+        let on_event = i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if held(modifiers)));
+        (repeat, held(&i.modifiers) || on_event)
+    });
+    if repeat {
+        None
+    } else {
+        Some(!held)
+    }
+}
+
+impl App {
+    /// `song_click` in the mode Settings › Playback sets.
+    pub(in crate::app) fn song_click(&self, resp: &egui::Response) -> Option<bool> {
+        song_click(resp, self.settings.single_click_play)
+    }
+
+    /// 18c: while the pointer is on a song row (`hit`), the hover band (`band`, the selection's
+    /// rect) under it unless it's selected (both selections win), in the dock's gray in the dock;
+    /// in single-click mode, the pointing hand. Checked against where the row is drawn this frame,
+    /// so a list that scrolled under a resting pointer is right at once: hover never asks for a
+    /// frame of its own.
+    pub(super) fn song_row_hover(&self, ui: &Ui, p: &Painter, hit: Rect, band: Rect, selected: bool, dock: bool) {
+        if !ui.rect_contains_pointer(hit) || ui.ctx().dragged_id().is_some() {
+            return;
+        }
+        if !selected {
+            p.rect_filled(band, CornerRadius::same(2), if dock { sp::ROW_HOVER_DOCK } else { sp::ROW_HOVER });
+        }
+        if self.settings.single_click_play {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------- frame
 
 impl App {
@@ -707,4 +769,56 @@ pub(super) fn thousands(n: usize) -> String {
         out.push(c);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton};
+
+    /// What `song_click` says, frame by frame, for a row under the pointer given these clicks
+    /// (button, modifiers, time of the press; each released 50 ms later).
+    fn clicks(single: bool, presses: &[(PointerButton, Modifiers, f64)]) -> Vec<Option<bool>> {
+        let ctx = egui::Context::default();
+        let row = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 28.0));
+        let at = pos2(60.0, 20.0);
+        let mut out = Vec::new();
+        let mut frame = |events: Vec<Event>, t: f64| {
+            let raw = egui::RawInput { time: Some(t), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))), ..Default::default() };
+            let mut got = None;
+            let _ = ctx.run_ui(raw, |ui| {
+                let resp = ui.interact(row, Id::new("song_row"), Sense::click());
+                got = song_click(&resp, single);
+            });
+            if got.is_some() {
+                out.push(got);
+            }
+        };
+        frame(vec![Event::PointerMoved(at)], 0.0);
+        frame(vec![], 0.01);
+        for &(button, modifiers, t) in presses {
+            frame(vec![Event::PointerButton { pos: at, button, pressed: true, modifiers }], t);
+            frame(vec![Event::PointerButton { pos: at, button, pressed: false, modifiers }], t + 0.05);
+        }
+        out
+    }
+
+    #[test]
+    fn single_and_double_click_modes() {
+        let (l, r, none) = (PointerButton::Primary, PointerButton::Secondary, Modifiers::NONE);
+        let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
+        let shift = Modifiers { shift: true, ..Modifiers::NONE };
+        // Double-click mode, as before: a click selects, a double-click plays, a right-click does nothing here.
+        assert_eq!(clicks(false, &[(l, none, 1.0)]), [Some(false)]);
+        assert_eq!(clicks(false, &[(l, none, 1.0), (l, none, 1.15)]), [Some(false), Some(true)]);
+        assert_eq!(clicks(false, &[(r, none, 1.0)]), []);
+        // Single-click mode: a plain click plays at once, and the double-click's second click adds nothing.
+        assert_eq!(clicks(true, &[(l, none, 1.0)]), [Some(true)]);
+        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 1.15)]), [Some(true)]);
+        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 2.0)]), [Some(true), Some(true)]);
+        // Ctrl-, Shift- and right-click only select.
+        assert_eq!(clicks(true, &[(l, ctrl, 1.0)]), [Some(false)]);
+        assert_eq!(clicks(true, &[(l, shift, 1.0)]), [Some(false)]);
+        assert_eq!(clicks(true, &[(r, none, 1.0)]), [Some(false)]);
+    }
 }

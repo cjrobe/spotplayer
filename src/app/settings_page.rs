@@ -190,6 +190,8 @@ pub enum Row {
     CrossfadeSecs,
     CrossfadeAlbums,
     Autoplay,
+    /// SpotPlayer: how songs play from a list (double-click, or a single click).
+    PlayClick,
     DeviceName,
     MediaKeys,
     Preload,
@@ -223,6 +225,7 @@ pub(in crate::app) const SECTIONS: &[Section] = &[
         title: tk!("Transiciones"),
         rows: &[Row::Gapless, Row::Crossfade, Row::CrossfadeSecs, Row::CrossfadeAlbums, Row::Autoplay],
     },
+    Section { tab: 0, title: tk!("Listas de canciones"), rows: &[Row::PlayClick] },
     Section { tab: 1, title: tk!("Este equipo"), rows: &[Row::DeviceName, Row::MediaKeys, Row::Preload, Row::Fps] },
     Section { tab: 1, title: tk!("Almacenamiento"), rows: &[Row::AudioCache, Row::ImageCache] },
     Section { tab: 2, title: "", rows: &[Row::Language, Row::Theme, Row::Zoom] },
@@ -256,7 +259,7 @@ impl Row {
             Row::UpdateCheck => Icon::Refresh,
             Row::Shortcuts => Icon::Keyboard,
             Row::TechInfo => Icon::Chip,
-            Row::Loudness | Row::CrossfadeSecs | Row::CrossfadeAlbums | Row::UpdateAuto | Row::Profile | Row::AppInfo => return None,
+            Row::Loudness | Row::CrossfadeSecs | Row::CrossfadeAlbums | Row::PlayClick | Row::UpdateAuto | Row::Profile | Row::AppInfo => return None,
         })
     }
 
@@ -269,6 +272,7 @@ impl Row {
             Row::Gapless => "gapless",
             Row::Crossfade | Row::CrossfadeSecs | Row::CrossfadeAlbums => "crossfade",
             Row::Autoplay => "autoplay radio",
+            Row::PlayClick => "click double single mouse clic doble",
             Row::DeviceName => "spotify connect jam",
             Row::MediaKeys => "smtc mpris media",
             Row::Preload => "preload",
@@ -776,6 +780,11 @@ impl App {
                 whole: true,
                 ..View::new(t("Reproducir canciones similares"), Some(t("Al acabarse lo que suena, sigue con canciones parecidas.")), Ctl::Toggle(s.autoplay))
             },
+            Row::PlayClick => View::new(
+                t("Reproducir canciones con"),
+                Some(t("Un clic reproduce la canción al instante. Con clic derecho o Ctrl+clic se selecciona sin reproducir.")),
+                Ctl::Chips(vec![t("Doble clic").to_string(), t("Un clic").to_string()], usize::from(s.single_click_play)),
+            ),
             Row::DeviceName => View::new(t("Nombre en Spotify Connect"), Some(t("Así aparece SpotPlayer en tus otros dispositivos y en las Jams.")), Ctl::Field),
             Row::MediaKeys => {
                 let sub = if cfg!(windows) {
@@ -1132,6 +1141,7 @@ impl App {
                 self.set_crossfade(true, self.settings.crossfade_secs, albums, true);
             }
             (Row::Autoplay, Event::Toggle) => self.set_autoplay(!self.settings.autoplay),
+            (Row::PlayClick, Event::Choose(i)) => self.apply_setting(ctx, |s| s.single_click_play = i == 1),
             (Row::MediaKeys, Event::Toggle) => self.apply_setting(ctx, |s| s.media_keys = !s.media_keys),
             (Row::Preload, Event::Toggle) => self.apply_setting(ctx, |s| s.smart_preload = !s.smart_preload),
             (Row::Fps, Event::Choose(i)) => self.apply_setting(ctx, |s| s.fps_cap = [60, 120, 144, 240][i.min(3)]),

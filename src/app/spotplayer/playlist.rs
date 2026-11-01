@@ -361,10 +361,11 @@ impl App {
                     let resp = ui.interact(row, Id::new(("sp_pl_row", key, *i)), Sense::click());
                     let playing = now_uri.as_deref() == Some(t.uri.as_str());
                     let sel = selected.as_ref().is_some_and(|(_, si, su)| si == i && *su == t.uri);
+                    let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + ROW - 2.0));
                     if sel {
-                        let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + ROW - 2.0));
                         p.rect_filled(band, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                     }
+                    self.song_row_hover(ui, &p, row, band, sel, false);
                     let sel_text = sel && focus == Focus::Page;
                     let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
                     let base = ty + 20.5;
@@ -389,10 +390,8 @@ impl App {
                     }
                     let time_c = if playing { sp::ACCENT_PLAYING } else { second };
                     text_end(&p, x(cols.col_time) + 22.0, base, &clock(t.duration_ms), regular(12.5), time_c);
-                    if resp.double_clicked() {
-                        clicked = Some((*i, true));
-                    } else if resp.clicked() {
-                        clicked = Some((*i, false));
+                    if let Some(play) = self.song_click(&resp) {
+                        clicked = Some((*i, play));
                     }
                     ty += ROW;
                 }

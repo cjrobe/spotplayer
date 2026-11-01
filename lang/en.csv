@@ -598,12 +598,14 @@ Reproducir canciones similares,Play similar songs
 "Al acabarse lo que suena, sigue con canciones parecidas","When what's playing runs out, keep going with similar songs"
 Conexión con Spotify restablecida,Connection to Spotify restored
 Sin conexión con Spotify; reintentando en {} s…,No connection to Spotify; retrying in {} s…
+"SpotPlayer es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.","SpotPlayer is an independent project and isn't affiliated with Spotify. It uses librespot for playback and egui for the interface, drawn by the CPU."
 Reproducción,Playback
 Dispositivo,Device
 Apariencia,Appearance
 Cuenta,Account
 Sonido,Sound
 Transiciones,Transitions
+Listas de canciones,Song lists
 Este equipo,This computer
 Almacenamiento,Storage
 Biblioteca de Spotify,Spotify library
@@ -611,7 +613,6 @@ Actualizaciones,Updates
 Desactivada,Off
 Buscar en Ajustes,Search settings
 Ningún ajuste coincide con «{}».,No settings match “{}”.
-"SpotPlayer es un proyecto independiente y no está afiliado a Spotify. Usa librespot para la reproducción y egui para la interfaz, dibujada por CPU.","SpotPlayer is an independent project and isn't affiliated with Spotify. It uses librespot for playback and egui for the interface, drawn by the CPU."
 Calidad de audio,Audio quality
 "Ogg Vorbis, el mismo formato que la app de escritorio de Spotify.","Ogg Vorbis, the same format as Spotify's desktop app."
 Normalizar volumen,Normalize volume
@@ -631,6 +632,10 @@ Duración del fundido,Crossfade duration
 También entre canciones de un mismo álbum,Also between songs from the same album
 "Spotify no lo hace, para respetar las transiciones del artista.","Spotify doesn't, to respect the artist's transitions."
 "Al acabarse lo que suena, sigue con canciones parecidas.","When what's playing runs out, keep going with similar songs."
+Reproducir canciones con,Play songs with
+Un clic reproduce la canción al instante. Con clic derecho o Ctrl+clic se selecciona sin reproducir.,Single click plays a song right away. Right-click or Ctrl-click to select without playing.
+Doble clic,Double-click
+Un clic,Single click
 Nombre en Spotify Connect,Spotify Connect name
 Así aparece SpotPlayer en tus otros dispositivos y en las Jams.,This is how SpotPlayer appears on your other devices and in Jams.
 Controla la música con el teclado y desde el panel de Windows.,Control the music with the keyboard and from the Windows panel.
@@ -684,12 +689,12 @@ Aún no ha sonado nada,Nothing has played yet
 Sistema,System
 Oscuro,Dark
 Claro,Light
+Ver mi perfil,View my profile
 Cerrar sesión,Log out
 Iniciando sesión,Logging in
 Conectando con Spotify…,Connecting to Spotify…
 Sin sesión,Not logged in
 Inicia sesión para escuchar y ver tu biblioteca.,Log in to listen and see your library.
-Ver mi perfil,View my profile
 Con una cuenta gratuita Spotify no permite reproducir música en clientes externos.,With a free account Spotify doesn't allow playing music in external clients.
 Versión {},Version {}
 Buscar actualizaciones,Check for updates
@@ -706,6 +711,8 @@ Ajustes: {},Settings: {}
 Caché: {},Cache: {}
 Sin pérdida (FLAC),Lossless (FLAC)
 Solo en las apps de Spotify,Only in Spotify's own apps
+Redirect URI,Redirect URI
+Client ID,Client ID
 Créditos,Credits
 Más como esta,More like this
 No se pudo cargar la canción. Pulsa para reintentar.,Couldn't load the song. Click to retry.
@@ -927,5 +934,3 @@ redirección sin dirección: {},redirect without address: {}
 no se pudo escuchar en {}: {},couldn't listen on {}: {}
 Spotify no aceptó la autorización ({}),Spotify didn't accept the authorization ({})
 no se pudo renovar el token de la Web API: {},couldn't refresh the Web API token: {}
-Redirect URI,Redirect URI
-Client ID,Client ID

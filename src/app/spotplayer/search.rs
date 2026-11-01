@@ -730,6 +730,7 @@ impl App {
                 if sel {
                     p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
+                self.song_row_hover(ui, &p, row, row, sel, false);
                 let st = sel && focus == Focus::Page;
                 let second = if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
                 let playing = now_uri.as_deref() == Some(t.uri.as_str());
@@ -747,10 +748,8 @@ impl App {
                 }
                 text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else { second });
                 line(ry + SONG_ROW);
-                if resp.double_clicked() {
-                    picked = Some((i, true));
-                } else if resp.clicked() {
-                    picked = Some((i, false));
+                if let Some(play) = self.song_click(&resp) {
+                    picked = Some((i, play));
                 }
                 hand(&resp);
             }
@@ -858,7 +857,8 @@ impl App {
             }
         }
 
-        // A double-click plays the song from its album (the album is what's playing from then).
+        // A double-click (a click in single-click mode) plays the song from its album (the album is
+        // what's playing from then).
         if let Some((i, double)) = picked {
             let t = songs[i];
             self.sp.focus = Focus::Page;

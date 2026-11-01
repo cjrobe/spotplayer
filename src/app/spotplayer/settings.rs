@@ -837,10 +837,12 @@ mod tests {
         }
     }
 
-    /// Every one of Nanofy's 26 settings rows is in a section, so this page draws it.
+    /// Every one of Nanofy's 26 settings rows, and SpotPlayer's own Play songs with (18c), is in a
+    /// section, so this page draws it.
     #[test]
     fn every_setting_is_placed() {
         let n: usize = SECTIONS.iter().map(|s| s.rows.len()).sum();
-        assert_eq!(n, 26);
+        assert_eq!(n, 27);
+        assert!(SECTIONS.iter().any(|s| s.tab == 0 && s.rows.contains(&Row::PlayClick)));
     }
 }

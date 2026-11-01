@@ -1189,14 +1189,19 @@ impl App {
             } else {
                 resp
             };
-            if resp.double_clicked() {
+            // SpotPlayer 18c: a double-click plays, or a plain click in single-click mode.
+            let click = self.song_click(&resp);
+            if self.settings.single_click_play && resp.hovered() {
+                resp.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if click == Some(true) {
                 if list_id.starts_with("queue") {
                     // Desde la cola: saltar dentro de lo que ya suena, sin cambiar el origen.
                     self.play_from_queue(&t.uri, tracks, i);
                 } else {
                     self.actions.push(Action::Play(opts.target(i, tracks, shuffle)));
                 }
-            } else if resp.clicked() {
+            } else if click == Some(false) {
                 self.selected = Some((list_id.to_string(), i));
             }
             if resp.secondary_clicked() {
@@ -1439,9 +1444,14 @@ impl App {
                 self.report_row_hover(&t.uri, pressing);
             }
             let resp = if t.is_playable == Some(false) { resp.on_hover_text(crate::i18n::t(UNPLAYABLE_HINT)) } else { resp };
-            if resp.double_clicked() {
+            // SpotPlayer 18c: a double-click plays, or a plain click in single-click mode.
+            let click = self.song_click(&resp);
+            if self.settings.single_click_play && resp.hovered() {
+                resp.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if click == Some(true) {
                 self.actions.push(Action::Play(opts.target(i, tracks, shuffle)));
-            } else if resp.clicked() {
+            } else if click == Some(false) {
                 self.selected = Some((list_id.to_string(), i));
             }
             if resp.secondary_clicked() {

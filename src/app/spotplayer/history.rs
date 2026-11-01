@@ -218,6 +218,7 @@ impl App {
                 if selected {
                     p.rect_filled(row.shrink2(vec2(4.0, 0.0)), CornerRadius::same(2), if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
+                self.song_row_hover(ui, &p, row, row.shrink2(vec2(4.0, 0.0)), selected, true);
                 let sel_text = selected && focus == Focus::Dock;
                 let t = &played.track;
                 self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(r.min.x + 12.0, y + 6.0), vec2(28.0, 28.0)), 0);
@@ -226,10 +227,8 @@ impl App {
                 text(&p, r.min.x + 50.0, y + 17.0, &t.name, regular(13.0), if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT }, w - 80.0 - ww);
                 text(&p, r.min.x + 50.0, y + 33.0, &t.artists_str(), regular(11.5), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::DOCK_SUB }, w - 80.0 - ww);
                 text_end(&p, row.max.x - 14.0, y + 25.0, &when, regular(12.0), if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME });
-                if resp.double_clicked() {
-                    clicked = Some((i, true));
-                } else if resp.clicked() {
-                    clicked = Some((i, false));
+                if let Some(play) = self.song_click(&resp) {
+                    clicked = Some((i, play));
                 }
                 y += TAB_ROW;
             }
@@ -412,6 +411,7 @@ impl App {
                             if sel {
                                 p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                             }
+                            self.song_row_hover(ui, &p, row, row, sel, false);
                             let st = sel && focus == Focus::Page;
                             let base = o.y + ty + 20.5;
                             text(&p, dx + c_title, base, &t.name, regular(13.5), if st { sp::SELECTION_TEXT } else { sp::TEXT }, c_artist - c_title - 16.0);
@@ -425,10 +425,8 @@ impl App {
                             if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
                                 icons::paint(&p, Icon::Heart, pos2(dx + col_time - 34.0, o.y + ty + PAGE_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                             }
-                            if resp.double_clicked() {
-                                picked = Some((i, true));
-                            } else if resp.clicked() {
-                                picked = Some((i, false));
+                            if let Some(play) = self.song_click(&resp) {
+                                picked = Some((i, play));
                             }
                             ty += PAGE_ROW;
                         }

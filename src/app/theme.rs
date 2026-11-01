@@ -58,6 +58,11 @@ pub mod sp {
     /// de artistas.
     pub const SELECTION_INACTIVE: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
     pub const MENU_HOVER: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
+    /// A song row under the pointer, on the page (`SURFACE_MAIN`): visible but quiet. Both
+    /// selections win over it.
+    pub const ROW_HOVER: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+    /// The same in the dock, whose surface (`SURFACE_DOCK`) is already `ROW_HOVER`'s gray.
+    pub const ROW_HOVER_DOCK: Color32 = Color32::from_rgb(0x2f, 0x2f, 0x2f);
     /// Títulos de canción y texto principal.
     pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xec, 0xec);
     /// Artistas, álbumes, duraciones.
