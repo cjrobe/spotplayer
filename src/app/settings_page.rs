@@ -200,6 +200,8 @@ pub enum Row {
     ImageCache,
     Language,
     Theme,
+    /// SpotPlayer: the accent color (18d).
+    Accent,
     Zoom,
     Profile,
     Library,
@@ -228,7 +230,7 @@ pub(in crate::app) const SECTIONS: &[Section] = &[
     Section { tab: 0, title: tk!("Listas de canciones"), rows: &[Row::PlayClick] },
     Section { tab: 1, title: tk!("Este equipo"), rows: &[Row::DeviceName, Row::MediaKeys, Row::Preload, Row::Fps] },
     Section { tab: 1, title: tk!("Almacenamiento"), rows: &[Row::AudioCache, Row::ImageCache] },
-    Section { tab: 2, title: "", rows: &[Row::Language, Row::Theme, Row::Zoom] },
+    Section { tab: 2, title: "", rows: &[Row::Language, Row::Theme, Row::Accent, Row::Zoom] },
     Section { tab: 3, title: "", rows: &[Row::Profile] },
     Section { tab: 3, title: tk!("Biblioteca de Spotify"), rows: &[Row::Library, Row::DevApp] },
     Section { tab: 4, title: "", rows: &[Row::AppInfo] },
@@ -253,6 +255,7 @@ impl Row {
             Row::ImageCache => Icon::Image,
             Row::Language => Icon::Globe,
             Row::Theme => Icon::Contrast,
+            Row::Accent => Icon::Contrast,
             Row::Zoom => Icon::TextSize,
             Row::Library => Icon::Cloud,
             Row::DevApp => Icon::Code,
@@ -281,6 +284,7 @@ impl Row {
             Row::ImageCache => "cache",
             Row::Language => "idioma language english español",
             Row::Theme => "theme dark light",
+            Row::Accent => "accent color yellow orange blue green pink purple red",
             Row::Zoom => "zoom",
             Row::Profile => "premium logout",
             Row::Library => "web api",
@@ -317,6 +321,8 @@ pub(in crate::app) fn fold(s: &str) -> String {
 pub enum Drop {
     Quality,
     Language,
+    /// SpotPlayer: the accent's presets (18d).
+    Accent,
 }
 
 /// Deslizadores: lo que se ve mientras se arrastra (se aplica al soltar).
@@ -838,6 +844,15 @@ impl App {
                     t("«Sistema» sigue el modo claro u oscuro del sistema.")
                 };
                 View::new(t("Tema"), Some(sub), Ctl::Theme)
+            }
+            Row::Accent => {
+                let c = super::theme::sp::parse_accent(&s.accent);
+                let label = super::theme::sp::ACCENT_PRESETS.iter().find(|(_, p)| *p == c).map(|(n, _)| n.to_string()).unwrap_or_else(|| format!("Custom ({})", s.accent));
+                View::new(
+                    t("Color de acento"),
+                    Some(t("La canción que suena, las barras de avance y de volumen, aleatorio y repetir activados y los corazones de Me gusta.")),
+                    Ctl::Drop(Drop::Accent, label),
+                )
             }
             Row::Zoom => {
                 let z = match self.settings_ui.drag {
@@ -1800,6 +1815,10 @@ impl App {
                 }));
                 v
             }
+            Drop::Accent => {
+                let now = super::theme::sp::parse_accent(&self.settings.accent);
+                super::theme::sp::ACCENT_PRESETS.iter().map(|(n, c)| (n.to_string(), *c == now, true, None)).collect()
+            }
         }
     }
 
@@ -1813,6 +1832,11 @@ impl App {
             Drop::Language => {
                 let code = if i == 0 { "auto".to_string() } else { crate::i18n::languages().get(i - 1).map(|(c, _)| c.clone()).unwrap_or_else(|| "auto".into()) };
                 self.apply_setting(ctx, |s| s.language = code);
+            }
+            Drop::Accent => {
+                let c = super::theme::sp::ACCENT_PRESETS[i.min(super::theme::sp::ACCENT_PRESETS.len() - 1)].1;
+                let hex = format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+                self.apply_setting(ctx, |s| s.accent = hex);
             }
         }
     }

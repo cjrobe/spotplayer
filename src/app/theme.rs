@@ -45,11 +45,116 @@ pub fn hover_lift(c: Color32) -> Color32 {
 pub mod sp {
     use egui::Color32;
 
+    /// SpotPlayer's yellow: the accent until Settings › Appearance › Accent color picks another (18d).
+    pub const ACCENT_DEFAULT: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
+    /// Accent color's presets: SpotPlayer's yellow first, then TopPlayer's (`design.py`
+    /// `ACCENT_PRESETS`, its PotPlayer yellow left out for ours).
+    pub const ACCENT_PRESETS: [(&str, Color32); 7] = [
+        ("Yellow", ACCENT_DEFAULT),
+        ("Orange", Color32::from_rgb(0xff, 0x8a, 0x1e)),
+        ("Blue", Color32::from_rgb(0x3d, 0x9b, 0xff)),
+        ("Green", Color32::from_rgb(0x3c, 0xc8, 0x64)),
+        ("Pink", Color32::from_rgb(0xff, 0x5f, 0xa8)),
+        ("Purple", Color32::from_rgb(0xa5, 0x7b, 0xff)),
+        ("Red", Color32::from_rgb(0xff, 0x4d, 0x4d)),
+    ];
+
+    /// The accent's shades, as TopPlayer derives them (`design.py` `SHADES`): each keeps the base's
+    /// hue and scales its HSV saturation and value.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Shade {
+        /// The base itself: the playing song, the seek and volume fills, toggles that are on, liked hearts.
+        Text,
+        /// Slightly deeper, for fills.
+        Fill,
+        Icon,
+        /// Toward gray.
+        Muted,
+        /// Dark: edges and focus rings.
+        Dim,
+    }
+
+    const SHADES: [(f32, f32); 5] = [(1.0, 1.0), (1.058, 0.941), (0.990, 0.961), (0.795, 0.788), (1.0, 0.552)];
+
+    /// The current accent and its shades (worked out once per change, in `set_accent`).
+    static ACCENT: [std::sync::atomic::AtomicU32; 5] = [const { std::sync::atomic::AtomicU32::new(0xf2d21b) }; 5];
+
+    fn pack(c: Color32) -> u32 {
+        (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b())
+    }
+
+    fn unpack(v: u32) -> Color32 {
+        Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+
+    /// `base` with its HSV saturation and value scaled (each kept to 1 at most), hue kept.
+    pub fn derive(base: Color32, fs: f32, fv: f32) -> Color32 {
+        let (r, g, b) = (f32::from(base.r()) / 255.0, f32::from(base.g()) / 255.0, f32::from(base.b()) / 255.0);
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let d = max - min;
+        let h = if d == 0.0 {
+            0.0
+        } else if max == r {
+            ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        let s = if max == 0.0 { 0.0 } else { d / max };
+        let (s, v) = ((s * fs).min(1.0), (max * fv).min(1.0));
+        let c = v * s;
+        let x = c * (1.0 - (h.rem_euclid(2.0) - 1.0).abs());
+        let (r1, g1, b1) = match h as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let m = v - c;
+        let to = |f: f32| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+        Color32::from_rgb(to(r1), to(g1), to(b1))
+    }
+
+    /// Makes `base` the accent and derives its shades. Returns whether it changed.
+    pub fn set_accent(base: Color32) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        if ACCENT[0].load(Relaxed) == pack(base) {
+            return false;
+        }
+        ACCENT[0].store(pack(base), Relaxed);
+        for (k, (fs, fv)) in SHADES.iter().enumerate().skip(1) {
+            ACCENT[k].store(pack(derive(base, *fs, *fv)), Relaxed);
+        }
+        true
+    }
+
+    /// The accent from its settings value ("#rrggbb"); anything else is the default.
+    pub fn parse_accent(hex: &str) -> Color32 {
+        let h = hex.trim().trim_start_matches('#');
+        match (h.len(), u32::from_str_radix(h, 16)) {
+            (6, Ok(v)) => unpack(v),
+            _ => ACCENT_DEFAULT,
+        }
+    }
+
+    pub fn accent(shade: Shade) -> Color32 {
+        unpack(ACCENT[shade as usize].load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     /// Lo que suena, el relleno del avance y del volumen, los conmutadores encendidos.
-    pub const ACCENT_PLAYING: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
-    /// The heart on a liked song, in every song list and on the control bar. The same yellow as
-    /// `ACCENT_PLAYING` for now, named on its own so it can be retuned.
-    pub const ACCENT_LIKED: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
+    pub fn accent_playing() -> Color32 {
+        accent(Shade::Text)
+    }
+
+    /// The heart on a liked song, in every song list and on the control bar. The accent itself for
+    /// now, named on its own so it can be retuned.
+    pub fn accent_liked() -> Color32 {
+        accent(Shade::Text)
+    }
     /// La franja de la selección en la lista que tiene el foco.
     pub const ACCENT_SELECTION: Color32 = Color32::from_rgb(0x21, 0x39, 0x5b);
     pub const SELECTION_TEXT: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
@@ -58,6 +163,10 @@ pub mod sp {
     /// de artistas.
     pub const SELECTION_INACTIVE: Color32 = Color32::from_rgb(0x33, 0x33, 0x33);
     pub const MENU_HOVER: Color32 = Color32::from_rgb(0x40, 0x40, 0x40);
+    /// The song menu (18d): its separators, its icons, its Find a playlist field.
+    pub const MENU_LINE: Color32 = Color32::from_rgb(0x3e, 0x3e, 0x3e);
+    pub const MENU_ICON: Color32 = Color32::from_rgb(0xb4, 0xb4, 0xb4);
+    pub const MENU_FIELD: Color32 = Color32::from_rgb(0x22, 0x22, 0x22);
     /// A song row under the pointer, on the page (`SURFACE_MAIN`): visible but quiet. Both
     /// selections win over it.
     pub const ROW_HOVER: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);

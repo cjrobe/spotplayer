@@ -12,7 +12,7 @@
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Painter, Rect, Response, Sense, Stroke, Ui};
 
 use super::super::panels::about_view;
-use super::super::settings_page::{Ctl, Event, Row, View, CREDITS, SECTIONS, TABS};
+use super::super::settings_page::{Ctl, Drop as SettingsDrop, Event, Row, View, CREDITS, SECTIONS, TABS};
 use super::super::theme::{self, sp};
 use super::super::{Action, App, Auth, Page};
 use super::icons::{self, Icon};
@@ -435,7 +435,14 @@ impl App {
                 let resp = ui.interact(r, id, Sense::click());
                 let open = self.settings_ui.dropdown == Some(*which);
                 p.rect_filled(r, CornerRadius::same(3), if open || resp.hovered() { sp::MENU_HOVER } else { sp::DROPDOWN });
-                text(&p, x + 12.0, cy + 4.5, label, regular(HELP), sp::TEXT, DROP_W - 40.0);
+                // The accent's dropdown shows the color before its name (18d).
+                let tx = if *which == SettingsDrop::Accent {
+                    p.circle_filled(pos2(x + 18.0, cy), 6.0, sp::accent_playing());
+                    x + 32.0
+                } else {
+                    x + 12.0
+                };
+                text(&p, tx, cy + 4.5, label, regular(HELP), sp::TEXT, DROP_W - 40.0 - (tx - x - 12.0));
                 icons::paint(&p, if open { Icon::ChevronUp } else { Icon::ChevronDown }, pos2(r.max.x - 15.0, cy), 1.0, sp::TEXT_SECONDARY);
                 hand(&resp);
                 resp.clicked().then_some(Event::OpenDrop(*which))
@@ -774,7 +781,14 @@ impl App {
                 if *on {
                     icons::paint(&p, Icon::Tick, pos2(rect.min.x + 18.0, yy + 15.0), 1.0, sp::TEXT);
                 }
-                text(&p, rect.min.x + 34.0, yy + 19.5, label, regular(13.0), if *enabled { sp::TEXT } else { sp::TEXT_TERTIARY }, w - 44.0);
+                let lx = if which == SettingsDrop::Accent {
+                    let c = sp::ACCENT_PRESETS.get(i).map(|(_, c)| *c).unwrap_or(sp::ACCENT_DEFAULT);
+                    p.circle_filled(pos2(rect.min.x + 40.0, yy + 15.0), 6.0, c);
+                    rect.min.x + 54.0
+                } else {
+                    rect.min.x + 34.0
+                };
+                text(&p, lx, yy + 19.5, label, regular(13.0), if *enabled { sp::TEXT } else { sp::TEXT_TERTIARY }, w - 44.0);
                 if let Some(n) = note {
                     text(&p, rect.min.x + 34.0, yy + 35.0, n, regular(11.5), sp::TEXT_TERTIARY, w - 44.0);
                 }
@@ -837,12 +851,13 @@ mod tests {
         }
     }
 
-    /// Every one of Nanofy's 26 settings rows, and SpotPlayer's own Play songs with (18c), is in a
-    /// section, so this page draws it.
+    /// Every one of Nanofy's 26 settings rows, and SpotPlayer's own Play songs with (18c) and Accent
+    /// color (18d), is in a section, so this page draws it.
     #[test]
     fn every_setting_is_placed() {
         let n: usize = SECTIONS.iter().map(|s| s.rows.len()).sum();
-        assert_eq!(n, 27);
+        assert_eq!(n, 28);
         assert!(SECTIONS.iter().any(|s| s.tab == 0 && s.rows.contains(&Row::PlayClick)));
+        assert!(SECTIONS.iter().any(|s| s.tab == 2 && s.rows.contains(&Row::Accent)));
     }
 }

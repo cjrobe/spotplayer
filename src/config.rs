@@ -204,6 +204,10 @@ pub struct Settings {
     /// SpotPlayer: a plain click on a song row plays it at once (Settings › Playback, "Play songs
     /// with"); off, a click selects and a double-click plays, as before.
     pub single_click_play: bool,
+    /// SpotPlayer: the accent ("#rrggbb", Settings › Appearance › Accent color; 18d) and whether
+    /// the sidebar's PLAYLISTS section is folded away.
+    pub accent: String,
+    pub playlists_collapsed: bool,
     /// Client ID de una app de desarrollador propia, opcional («Avanzado» en Ajustes): solo para
     /// que las lecturas de la Web API usen su cuota. Nanofy no la necesita.
     pub client_id: String,
@@ -287,6 +291,8 @@ impl Default for Settings {
             dock_tab: 1,
             dock_collapsed: false,
             single_click_play: false,
+            accent: "#f2d21b".to_string(),
+            playlists_collapsed: false,
             // Client ID incluido al compilar (variable NANOFY_CLIENT_ID), para repartir Nanofy
             // sin que cada persona tenga que crear su app de desarrollador.
             client_id: option_env!("NANOFY_CLIENT_ID").unwrap_or("").to_string(),

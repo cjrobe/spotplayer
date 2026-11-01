@@ -13,6 +13,7 @@
 //! followed artists come back empty, and Connect waits on a browser that never answers.
 //! `--fake-releases <n>` gives the artist that's playing at launch `n` more releases you haven't
 //! saved (an artist with a long discography, for the artist page's request batching).
+//! `--fake-history <n>` adds `n` older plays to the play log (18d, the History tab's scroll);
 //! `--fake-artists <n>` pads the Artists index to `n` (the live library's shape: about half of the
 //! added artists followed, the rest there through one saved album each).
 
@@ -84,7 +85,8 @@ pub fn init_from_args(args: &[String]) {
     }
     let releases = flag("--fake-releases").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
     let artists = flag("--fake-artists").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    match World::load(dir.clone(), liked, albums, releases, artists) {
+    let history = flag("--fake-history").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    match World::load(dir.clone(), liked, albums, releases, artists, history) {
         Ok(w) => {
             let _ = WORLD.set(w);
         }
@@ -262,7 +264,7 @@ fn image_at(path: &str, size: u32) -> Image {
 }
 
 impl World {
-    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize, pad_releases: usize, pad_artists: usize) -> Result<Self, String> {
+    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize, pad_releases: usize, pad_artists: usize, pad_history: usize) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("catalog.json")).map_err(|e| e.to_string())?;
         let c: Catalog = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let artist_ref = |id: &str| {
@@ -529,6 +531,30 @@ impl World {
             liked.push((id, "2020-01-01".into()));
             n += 1;
         }
+        // `--fake-history <n>`: n more songs played here before the catalog's history, 24 a day
+        // from four days back, each its own song (the play log keeps one entry per song).
+        let mut history = c.history;
+        for k in 0..pad_history {
+            let album = &c.albums[k % c.albums.len()];
+            let id = format!("hist{:018}", k);
+            tracks.insert(
+                id.clone(),
+                Track {
+                    id: Some(id.clone()),
+                    uri: format!("spotify:track:{id}"),
+                    name: format!("Older Song {}", k + 1),
+                    duration_ms: 150_000 + (k as u32 * 6_271) % 150_000,
+                    artists: album.artist_ids.iter().map(|id| artist_ref(id)).collect(),
+                    album: Some(album_ref(album)),
+                    track_number: Some(1),
+                    is_playable: Some(true),
+                    kind: Some("track".into()),
+                    ..Default::default()
+                },
+            );
+            let minutes = 23 * 60 - (k % 24) as u32 * 38;
+            history.push(CPlayed { track_id: id, days_ago: 4 + (k / 24) as u32, time: format!("{:02}:{:02}", minutes / 60, minutes % 60) });
+        }
         let playlists = c
             .playlists
             .iter()
@@ -575,7 +601,7 @@ impl World {
             folders,
             start: c.now_playing,
             sim: Mutex::new(Sim::default()),
-            history: c.history,
+            history,
             lyrics: c
                 .lyrics
                 .into_iter()

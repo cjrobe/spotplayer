@@ -26,7 +26,7 @@ use super::super::theme::sp;
 use super::super::{search_key, Action, App, Page, PlayTarget, SEARCH_ID, SEARCH_KEEP};
 use super::artists::type_label;
 use super::icons::{self, Icon};
-use super::{clock, hand, match_range, regular, semibold, text, text_end, text_match, text_width, Focus};
+use super::{clock, hand, match_range, regular, semibold, text, text_end, text_match, text_width, Focus, MenuPlay, RowAct, RowClick};
 use crate::api::Req;
 use crate::model::SearchResult;
 
@@ -507,12 +507,12 @@ impl App {
                     What::Artist => self.sp_artist_badge(ui, s.image.as_deref(), &s.title, pos2(x + 29.0, yy + 25.0), 17.0),
                 }
                 let playing = s.what == What::Song && now_uri.as_deref() == Some(s.uri.as_str());
-                let title_c = if playing { sp::ACCENT_PLAYING } else if on { sp::SELECTION_TEXT } else { sp::TEXT };
+                let title_c = if playing { sp::accent_playing() } else if on { sp::SELECTION_TEXT } else { sp::TEXT };
                 let room = w - 64.0 - if s.time.is_empty() { 16.0 } else { 70.0 };
                 text_match(&p, x + 64.0, yy + 22.0, &s.title, &q, 13.5, title_c, room);
                 text(&p, x + 64.0, yy + 39.0, &s.sub, regular(12.0), if on { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY }, room);
                 if !s.time.is_empty() {
-                    let c = if playing { sp::ACCENT_PLAYING } else if on { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY };
+                    let c = if playing { sp::accent_playing() } else if on { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY };
                     text_end(&p, x + w - 14.0, yy + 29.0, &s.time, regular(12.0), c);
                 }
                 if resp.clicked() {
@@ -702,7 +702,7 @@ impl App {
         let mut show_all: Option<Kind> = None;
         let mut go: Option<Page> = None;
         let mut save: Option<(String, bool)> = None;
-        let mut picked: Option<(usize, bool)> = None;
+        let mut picked: Option<(usize, RowClick)> = None;
         // Show all under a section of the All view, when it has more than it shows.
         let mut more = |ui: &mut Ui, y: f32, x: f32, k: Kind, label: &str, n: usize, total: usize| {
             if all && total > n && vis(o.y + y, o.y + y + 30.0) {
@@ -726,7 +726,7 @@ impl App {
                 }
                 let row = Rect::from_min_max(pos2(o.x + cov_x + SONG_COVER + 8.0, o.y + ry + 4.0), pos2(o.x + rx, o.y + ry + SONG_ROW - 4.0));
                 let resp = ui.interact(row, Id::new(("sp_search_song", i, &t.uri)), Sense::click());
-                let sel = self.sp.search.sel.as_deref() == Some(t.uri.as_str());
+                let sel = self.sp.search.sel.as_deref() == Some(t.uri.as_str()) || self.sp.picks.has("search", i);
                 if sel {
                     p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
@@ -736,20 +736,20 @@ impl App {
                 let playing = now_uri.as_deref() == Some(t.uri.as_str());
                 self.cover_in(ui, t.cover(300), Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + 5.0), vec2(SONG_COVER, SONG_COVER)), 0);
                 if playing {
-                    icons::paint(&p, Icon::Speaker, pos2(o.x + cov_x + SONG_COVER + 20.0, o.y + ry + SONG_ROW / 2.0), 0.8, sp::ACCENT_PLAYING);
+                    icons::paint(&p, Icon::Speaker, pos2(o.x + cov_x + SONG_COVER + 20.0, o.y + ry + SONG_ROW / 2.0), 0.8, sp::accent_playing());
                 }
                 let base = o.y + ry + 30.0;
-                let title_c = if playing { sp::ACCENT_PLAYING } else if st { sp::SELECTION_TEXT } else { sp::TEXT };
+                let title_c = if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT } else { sp::TEXT };
                 text_match(&p, o.x + c_title, base, &t.name, q, 13.5, title_c, c_artist - c_title - 16.0);
                 text(&p, o.x + c_artist, base, &t.artists_str(), regular(12.5), second, c_album - c_artist - 16.0);
                 text(&p, o.x + c_album, base, t.album_name(), regular(12.5), second, col_time - c_album - 60.0);
                 if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, o.y + ry + SONG_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
+                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, o.y + ry + SONG_ROW / 2.0), 0.75, sp::accent_liked());
                 }
-                text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else { second });
+                text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::accent_playing() } else { second });
                 line(ry + SONG_ROW);
-                if let Some(play) = self.song_click(&resp) {
-                    picked = Some((i, play));
+                if let Some(click) = self.song_click(&resp) {
+                    picked = Some((i, click));
                 }
                 hand(&resp);
             }
@@ -859,17 +859,32 @@ impl App {
 
         // A double-click (a click in single-click mode) plays the song from its album (the album is
         // what's playing from then).
-        if let Some((i, double)) = picked {
-            let t = songs[i];
+        if let Some((i, click)) = picked {
+            let t = songs[i].clone();
             self.sp.focus = Focus::Page;
-            self.sp.search.sel = Some(t.uri.clone());
-            if double {
-                let shuffle = self.player.shuffle;
-                let target = match t.album.as_ref().and_then(|a| a.uri.clone()).filter(|u| !u.is_empty()) {
-                    Some(uri) => PlayTarget::Context { uri, track_uri: Some(t.uri.clone()), index: None, shuffle },
-                    None => PlayTarget::Tracks { uris: vec![t.uri.clone()], index: Some(0), shuffle, context: None },
-                };
-                self.actions.push(Action::Play(target));
+            let shuffle = self.player.shuffle;
+            let target = match t.album.as_ref().and_then(|a| a.uri.clone()).filter(|u| !u.is_empty()) {
+                Some(uri) => PlayTarget::Context { uri, track_uri: Some(t.uri.clone()), index: None, shuffle },
+                None => PlayTarget::Tracks { uris: vec![t.uri.clone()], index: Some(0), shuffle, context: None },
+            };
+            let all: Vec<String> = songs.iter().take(n_songs).map(|t| t.uri.clone()).collect();
+            let act = self.sp_row_click("search", i, &t.uri, click, move |_| all);
+            match act {
+                RowAct::Keep => {}
+                RowAct::Deselect => {
+                    if self.sp.search.sel.as_deref() == Some(t.uri.as_str()) {
+                        self.sp.search.sel = None;
+                    }
+                }
+                _ => self.sp.search.sel = Some(t.uri.clone()),
+            }
+            match act {
+                RowAct::Play => self.actions.push(Action::Play(target)),
+                RowAct::Menu(at) => {
+                    let ctx = ui.ctx().clone();
+                    self.sp_open_track_menu(&ctx, at, "search", t, Some(MenuPlay::Target(target)));
+                }
+                _ => {}
             }
         }
         if let Some(k) = show_all {

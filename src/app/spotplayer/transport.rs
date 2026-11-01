@@ -81,7 +81,7 @@ impl App {
         let f = if dur > 0 { (pos as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
         let knob_x = x0 + (x1 - x0) * f;
         p.rect_filled(Rect::from_min_max(pos2(x0, y + 13.0), pos2(x1, y + 15.0)), CornerRadius::ZERO, sp::SEEK_TRACK);
-        p.rect_filled(Rect::from_min_max(pos2(x0, y + 12.5), pos2(knob_x, y + 15.5)), CornerRadius::ZERO, sp::ACCENT_PLAYING);
+        p.rect_filled(Rect::from_min_max(pos2(x0, y + 12.5), pos2(knob_x, y + 15.5)), CornerRadius::ZERO, sp::accent_playing());
         if dur > 0 {
             p.circle_filled(pos2(knob_x, y + 14.0), 5.5, sp::SEEK_KNOB);
         }
@@ -117,7 +117,7 @@ impl App {
         let vf = (vol_raw_to_pct(vol) / 100.0).clamp(0.0, 1.0);
         icons::paint(&p, Icon::Volume, icon_c, 0.9, if mute.hovered() { sp::ICON } else { sp::ICON_DIM });
         p.rect_filled(Rect::from_min_max(pos2(vx, y + 13.0), pos2(vx + vw, y + 15.0)), CornerRadius::ZERO, sp::SEEK_TRACK);
-        p.rect_filled(Rect::from_min_max(pos2(vx, y + 12.5), pos2(vx + vw * vf, y + 15.5)), CornerRadius::ZERO, sp::ACCENT_PLAYING);
+        p.rect_filled(Rect::from_min_max(pos2(vx, y + 12.5), pos2(vx + vw * vf, y + 15.5)), CornerRadius::ZERO, sp::accent_playing());
         p.circle_filled(pos2(vx + vw * vf, y + 14.0), 5.5, sp::SEEK_KNOB);
     }
 
@@ -206,11 +206,11 @@ impl App {
             let c = pos2(bx, cy);
             let resp = ui.interact(Rect::from_center_size(c, vec2(32.0, 32.0)), Id::new(("sp_toggle", icon_id(icon))), Sense::click());
             hand(&resp);
-            let lit = if icon == Icon::Heart { sp::ACCENT_LIKED } else { sp::ACCENT_PLAYING };
+            let lit = if icon == Icon::Heart { sp::accent_liked() } else { sp::accent_playing() };
             let color = if on { lit } else if resp.hovered() { sp::TEXT } else { sp::ICON };
             icons::paint(&p, icon, c, 1.0, color);
             if self.player.repeat == Repeat::Track && icon == Icon::Repeat {
-                text(&p, bx + 9.0, cy - 5.0, "1", regular(9.0), sp::ACCENT_PLAYING, 10.0);
+                text(&p, bx + 9.0, cy - 5.0, "1", regular(9.0), sp::accent_playing(), 10.0);
             }
             if resp.clicked() {
                 match icon {

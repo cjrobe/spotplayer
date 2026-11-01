@@ -39,7 +39,7 @@ pub struct DockState {
     /// A song sent with Play next: it goes in at the end, like Add to queue, and moves to the
     /// front of Next in queue once Spotify's queue lists it (`play_next_landed`). The count is
     /// how many more times the queue is asked for while it isn't listed yet.
-    pub play_next: Option<(String, u8)>,
+    pub play_next: Option<(Vec<String>, u8)>,
     /// SAVE: the new playlist's name and the songs it gets once Spotify has made it.
     pub save_pending: Option<(String, Vec<String>)>,
     /// Collapsed to the rail (the dock is never hidden).
@@ -136,34 +136,48 @@ impl App {
     /// Add to queue) and it's moved to the front once the queue lists it. Playing on another
     /// device, where the queue can't be reordered, it's added at the end.
     pub(in crate::app) fn queue_play_next(&mut self, uri: String) {
-        if !self.logged_in() {
+        self.queue_play_next_all(vec![uri]);
+    }
+
+    /// Play next for several songs (the song menu on a selection, 18d): they go to the front of
+    /// Next in queue in their order, each added as with Add to queue and moved once listed.
+    pub(in crate::app) fn queue_play_next_all(&mut self, uris: Vec<String>) {
+        if !self.logged_in() || uris.is_empty() {
             return;
         }
         if self.player.remote.is_none() {
-            self.queued_local.retain(|u| *u != uri);
-            self.queued_local.insert(0, uri.clone());
-            self.sp.dock.play_next = Some((uri.clone(), PLAY_NEXT_TRIES));
+            self.queued_local.retain(|u| !uris.contains(u));
+            for (k, u) in uris.iter().enumerate() {
+                self.queued_local.insert(k, u.clone());
+            }
+            self.sp.dock.play_next = Some((uris.clone(), PLAY_NEXT_TRIES));
         }
-        self.api.send(Req::AddToQueue(uri));
+        for u in uris {
+            self.api.send(Req::AddToQueue(u));
+        }
     }
 
     /// Spotify's queue arrived: a song sent with Play next that's now in it moves to the front of
     /// Next in queue (shown in place at once, confirmed by Spotify with the next refresh).
     pub(in crate::app) fn play_next_landed(&mut self) {
-        let Some((uri, tries)) = self.sp.dock.play_next.clone() else { return };
+        let Some((uris, tries)) = self.sp.dock.play_next.clone() else { return };
         let s = self.queue_sections();
-        let Some(at) = s.queued.iter().position(|t| t.uri == uri) else {
-            // Not listed yet (Spotify takes a moment to pass it on): ask again, a few times.
-            self.sp.dock.play_next = (tries > 0).then_some((uri, tries - 1));
+        if !uris.iter().all(|u| s.queued.iter().any(|t| t.uri == *u)) {
+            // Not all listed yet (Spotify takes a moment to pass them on): ask again, a few times.
+            self.sp.dock.play_next = (tries > 0).then_some((uris, tries - 1));
             if tries > 0 {
                 self.api.send(Req::Queue);
             }
             return;
-        };
+        }
         self.sp.dock.play_next = None;
-        if at > 0 {
-            let first = s.queued[0].uri.clone();
-            self.queue_move(uri, Some(first), None);
+        // In their order, in front of the first queued song that isn't one of them.
+        let Some(first) = s.queued.iter().map(|t| t.uri.clone()).find(|u| !uris.contains(u)) else { return };
+        let already = s.queued.iter().take(uris.len()).map(|t| &t.uri).eq(uris.iter());
+        if !already {
+            for u in uris {
+                self.queue_move(u, Some(first.clone()), None);
+            }
         }
     }
 
@@ -384,7 +398,7 @@ impl App {
         };
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let focus = self.sp.focus;
-        let mut clicked: Option<(usize, bool)> = None;
+        let mut clicked: Option<(usize, super::RowClick)> = None;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
         child.set_clip_rect(list);
         egui::ScrollArea::vertical().id_salt("sp_dock_list").auto_shrink([false, false]).show(&mut child, |ui| {
@@ -411,7 +425,7 @@ impl App {
                 let p = ui.painter().clone();
                 let t = &rows[i];
                 let playing = now_uri.as_deref() == Some(t.uri.as_str()) && i == 0;
-                let selected = self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == t.uri) && !matches!(line, Line::Album(_));
+                let selected = (self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == t.uri) || self.sp.picks.has("queue", i)) && !matches!(line, Line::Album(_));
                 if selected {
                     let band = if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE };
                     p.rect_filled(rect.shrink2(vec2(4.0, 0.0)), CornerRadius::same(2), band);
@@ -421,9 +435,9 @@ impl App {
                     self.song_row_hover(ui, &p, rect, rect.shrink2(vec2(4.0, 0.0)), selected, true);
                 }
                 let sel_text = selected && focus == Focus::Dock;
-                let title_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT };
+                let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT };
                 let sub_c = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::DOCK_SUB };
-                let time_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME };
+                let time_c = if playing { sp::accent_playing() } else if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME };
                 let x = rect.min.x;
                 match line {
                     Line::Single(_) => {
@@ -442,15 +456,15 @@ impl App {
                         if matches!(line, Line::SongCover(_)) {
                             self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 12.0, rect.min.y + 1.0), vec2(28.0, 28.0)), 0);
                         } else if playing {
-                            icons::paint(&p, Icon::Speaker, pos2(x + 26.0, rect.min.y + 13.0), 0.7, sp::ACCENT_PLAYING);
+                            icons::paint(&p, Icon::Speaker, pos2(x + 26.0, rect.min.y + 13.0), 0.7, sp::accent_playing());
                         }
                         text(&p, x + 50.0, rect.min.y + 18.0, &t.name, regular(13.0), title_c, w - 110.0);
                         text_end(&p, rect.max.x - 14.0, rect.min.y + 18.0, &clock(t.duration_ms), regular(12.0), time_c);
                     }
                 }
                 if !matches!(line, Line::Album(_)) {
-                    if let Some(play) = self.song_click(&resp) {
-                        clicked = Some((i, play));
+                    if let Some(click) = self.song_click(&resp) {
+                        clicked = Some((i, click));
                     }
                 }
             }
@@ -460,11 +474,29 @@ impl App {
                 text(ui.painter(), rect.min.x + 14.0, rect.min.y + 14.0, "Nothing queued.", regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
             }
         });
-        if let Some((i, double)) = clicked {
+        if let Some((i, click)) = clicked {
+            use super::RowAct;
             self.sp.focus = Focus::Dock;
-            self.sp.dock.selected = Some((i, rows[i].uri.clone()));
-            if double {
-                self.play_from_queue(&rows[i].uri.clone(), &rows, i);
+            let uri = rows[i].uri.clone();
+            let all: Vec<String> = rows.iter().map(|t| t.uri.clone()).collect();
+            let act = self.sp_row_click("queue", i, &uri, click, move |_| all);
+            match act {
+                RowAct::Keep => {}
+                RowAct::Deselect => {
+                    if self.sp.dock.selected.as_ref().is_some_and(|(s, _)| *s == i) {
+                        self.sp.dock.selected = None;
+                    }
+                }
+                _ => self.sp.dock.selected = Some((i, uri.clone())),
+            }
+            match act {
+                RowAct::Play => self.play_from_queue(&uri, &rows, i),
+                RowAct::Menu(at) => {
+                    let play = super::MenuPlay::Queue { uri, rows: rows.clone(), i };
+                    let ctx = ui.ctx().clone();
+                    self.sp_open_track_menu(&ctx, at, "queue", rows[i].clone(), Some(play));
+                }
+                _ => {}
             }
         }
 

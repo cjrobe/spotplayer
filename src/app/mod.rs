@@ -8976,6 +8976,9 @@ impl App {
                 }
             }
             Shortcut::Escape => {
+                // SpotPlayer's song menu and app menu close on Esc too (the shortcut takes the key).
+                self.sp.track_menu = None;
+                self.sp.app_menu = None;
                 self.show_shortcuts = false;
                 self.jam_open = false;
                 self.editor = None;

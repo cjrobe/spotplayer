@@ -1194,14 +1194,14 @@ impl App {
             if self.settings.single_click_play && resp.hovered() {
                 resp.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if click == Some(true) {
+            if click == Some(super::spotplayer::RowClick::Play) {
                 if list_id.starts_with("queue") {
                     // Desde la cola: saltar dentro de lo que ya suena, sin cambiar el origen.
                     self.play_from_queue(&t.uri, tracks, i);
                 } else {
                     self.actions.push(Action::Play(opts.target(i, tracks, shuffle)));
                 }
-            } else if click == Some(false) {
+            } else if click == Some(super::spotplayer::RowClick::Select) {
                 self.selected = Some((list_id.to_string(), i));
             }
             if resp.secondary_clicked() {
@@ -1449,9 +1449,9 @@ impl App {
             if self.settings.single_click_play && resp.hovered() {
                 resp.ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if click == Some(true) {
+            if click == Some(super::spotplayer::RowClick::Play) {
                 self.actions.push(Action::Play(opts.target(i, tracks, shuffle)));
-            } else if click == Some(false) {
+            } else if click == Some(super::spotplayer::RowClick::Select) {
                 self.selected = Some((list_id.to_string(), i));
             }
             if resp.secondary_clicked() {

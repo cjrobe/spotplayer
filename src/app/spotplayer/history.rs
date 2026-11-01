@@ -4,8 +4,10 @@
 //! has from your other devices, which holds only the last 50 songs (its footer says so); those
 //! come without a time, under their own heading.
 //!
-//! The tab doesn't scroll: it shows the newest songs that fit as whole rows (`fit_rows`), and
-//! Show all history, in the bar at its foot, opens the page.
+//! The tab scrolls through the whole play log (18d; it showed whole rows only until then): its
+//! layout is worked out once per change of the log (`tab_layout`), as far as it has scrolled, 200
+//! more songs at a time as it nears the end, and only the rows in view are drawn. Show all
+//! history, in the bar at its foot, opens the page.
 
 use chrono::{Datelike, Local, NaiveDate, TimeZone};
 use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
@@ -13,7 +15,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{App, Page, PlayTarget};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, text, text_end, text_width, Focus};
+use super::{clock, hand, regular, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick};
 use crate::api::Req;
 use crate::model::Track;
 
@@ -21,6 +23,8 @@ use crate::model::Track;
 const TAB_HEADING: f32 = 28.0;
 const TAB_ROW: f32 = 40.0;
 const TAB_DAY_GAP: f32 = 6.0;
+/// How many more songs the tab takes in as it nears the end of what it has.
+const TAB_PAGE: usize = 200;
 /// The page: heading, song rows, a run's cover, the padding around a run.
 const PAGE_HEADING: f32 = 34.0;
 const PAGE_ROW: f32 = 32.0;
@@ -35,8 +39,9 @@ const HEADER: f32 = 28.0;
 pub struct Played {
     pub track: Track,
     pub at: Option<u64>,
-    /// `at` as the rows show it ("9:38 AM"), worked out once.
+    /// `at` as the rows show it ("9:38 AM"), and the day it falls on, worked out once.
     pub when: String,
+    pub day: Option<NaiveDate>,
 }
 
 #[derive(Default)]
@@ -54,6 +59,31 @@ pub struct HistoryState {
     tab_rows: Vec<Played>,
     tab_days: Vec<(String, usize)>,
     tab_key: (usize, u64, usize, String, Option<NaiveDate>),
+    /// The tab's layout (where each heading and song goes, in the list) and its height; how many
+    /// songs it has taken in (`tab_limit`) and how many the layout was made for.
+    tab_items: Vec<(f32, TabItem)>,
+    tab_height: f32,
+    tab_limit: usize,
+    tab_built: usize,
+    /// The play log's entries newest first (indices), worked out once per change of the log, so
+    /// more rows are taken in without sorting or copying again.
+    tab_order: Vec<usize>,
+}
+
+/// One piece of the History tab: a day's heading (an index into its days) or a song (into its rows).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum TabItem {
+    Day(usize),
+    Song(usize),
+}
+
+impl TabItem {
+    fn height(self) -> f32 {
+        match self {
+            TabItem::Day(_) => TAB_HEADING,
+            TabItem::Song(_) => TAB_ROW,
+        }
+    }
 }
 
 /// One drawn piece of the page, in content coordinates.
@@ -91,7 +121,7 @@ fn days(rows: &[Played], today: NaiveDate) -> Vec<(String, usize)> {
     let mut out: Vec<(String, usize)> = Vec::new();
     let mut last: Option<Option<NaiveDate>> = None;
     for r in rows {
-        let day = r.at.and_then(local_day);
+        let day = r.day;
         if last != Some(day) {
             let label = match day {
                 Some(d) => day_label(d, today),
@@ -107,39 +137,47 @@ fn days(rows: &[Played], today: NaiveDate) -> Vec<(String, usize)> {
     out
 }
 
-/// The History tab doesn't scroll: how many rows of each day fit whole between `top` and
-/// `bottom`, newest first. A day's heading goes in only with room for it and one row under it;
-/// a row goes in only if all of it fits. Days that don't fit are left out (0).
-pub fn fit_rows(groups: &[usize], top: f32, bottom: f32) -> Vec<usize> {
-    let mut y = top;
-    let mut out = vec![0; groups.len()];
-    for (g, &n) in groups.iter().enumerate() {
-        if y + TAB_HEADING + TAB_ROW > bottom {
-            break;
-        }
+/// The History tab's layout for days of `groups` songs each, newest first: each day's heading,
+/// then its songs, a gap after each day. Returns the pieces with where they start, and the height.
+pub fn tab_layout(groups: &[usize]) -> (Vec<(f32, TabItem)>, f32) {
+    let mut y = 0.0;
+    let mut out = Vec::with_capacity(groups.len() + groups.iter().sum::<usize>());
+    let mut song = 0;
+    for (d, &n) in groups.iter().enumerate() {
+        out.push((y, TabItem::Day(d)));
         y += TAB_HEADING;
         for _ in 0..n {
-            if y + TAB_ROW > bottom {
-                return out;
-            }
-            out[g] += 1;
+            out.push((y, TabItem::Song(song)));
+            song += 1;
             y += TAB_ROW;
         }
         y += TAB_DAY_GAP;
     }
-    out
+    (out, y)
 }
 
 impl App {
     /// What played here, newest first, without the song playing now (it's on the Queue tab until
     /// it ends); with `others`, Spotify's recently-played songs that aren't already in it.
-    fn sp_played(&self, others: bool) -> Vec<Played> {
+    /// One entry of the play log as a row: its album filled in from Spotify's list when the log
+    /// has it without one.
+    fn sp_played_entry(&self, e: &crate::cache::PlayEntry) -> Played {
+        let mut t = e.track.clone();
+        if t.album.as_ref().is_none_or(|a| a.id.is_none()) {
+            if let Some(r) = self.recent.iter().find(|r| r.uri == t.uri && r.album.as_ref().is_some_and(|a| a.id.is_some())) {
+                t.album = r.album.clone();
+            }
+        }
+        Played { track: t, at: Some(e.last), when: time_label(e.last), day: local_day(e.last) }
+    }
+
+    fn sp_played(&self, others: bool, limit: usize) -> Vec<Played> {
         let mut local: Vec<&crate::cache::PlayEntry> = self.play_log.entries.iter().collect();
         local.sort_by(|a, b| b.last.cmp(&a.last));
         let now_uri = self.player.now.as_ref().map(|n| n.uri.as_str());
         let mut seen = std::collections::HashSet::new();
         let mut out: Vec<Played> = Vec::new();
-        for (k, e) in local.into_iter().take(200).enumerate() {
+        for (k, e) in local.into_iter().take(limit.saturating_add(1)).enumerate() {
             if k == 0 && Some(e.track.uri.as_str()) == now_uri {
                 seen.insert(e.track.uri.clone());
                 continue;
@@ -152,13 +190,13 @@ impl App {
                         t.album = r.album.clone();
                     }
                 }
-                out.push(Played { track: t, at: Some(e.last), when: time_label(e.last) });
+                out.push(Played { track: t, at: Some(e.last), when: time_label(e.last), day: local_day(e.last) });
             }
         }
         if others {
             for t in &self.recent {
                 if Some(t.uri.as_str()) != now_uri && seen.insert(t.uri.clone()) {
-                    out.push(Played { track: t.clone(), at: None, when: String::new() });
+                    out.push(Played { track: t.clone(), at: None, when: String::new(), day: None });
                 }
             }
         }
@@ -184,37 +222,80 @@ impl App {
             self.player.now.as_ref().map(|n| n.uri.clone()).unwrap_or_default(),
             Some(Local::now().date_naive()),
         );
-        if key != self.sp.history.tab_key {
-            self.sp.history.tab_rows = self.sp_played(false);
-            self.sp.history.tab_days = days(&self.sp.history.tab_rows, key.4.unwrap_or_default());
-            self.sp.history.tab_key = key;
+        if self.sp.history.tab_limit == 0 {
+            self.sp.history.tab_limit = TAB_PAGE;
         }
-        let groups = self.sp.history.tab_days.clone();
-        // Only what can fit is copied out: about a screen of rows.
-        let rows: Vec<Played> = self.sp.history.tab_rows.iter().take((r.height() / TAB_ROW) as usize + 1).cloned().collect();
-        let top = bar.max.y + 4.0;
-        let fit = fit_rows(&groups.iter().map(|g| g.1).collect::<Vec<_>>(), top, foot.min.y);
+        // The rows are worked out once per change of the log, as far as the tab has scrolled: more
+        // come in as it nears the end (18d).
+        if key != self.sp.history.tab_key {
+            let entries = &self.play_log.entries;
+            let mut order: Vec<usize> = (0..entries.len()).collect();
+            order.sort_by(|&a, &b| entries[b].last.cmp(&entries[a].last));
+            self.sp.history.tab_order = order;
+            self.sp.history.tab_rows.clear();
+            self.sp.history.tab_built = 0;
+        }
+        if key != self.sp.history.tab_key || self.sp.history.tab_built != self.sp.history.tab_limit {
+            // Only the songs not taken in yet are copied.
+            let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
+            let from = self.sp.history.tab_built;
+            let to = self.sp.history.tab_limit.min(self.sp.history.tab_order.len());
+            for k in from..to {
+                let e = &self.play_log.entries[self.sp.history.tab_order[k]];
+                // The song playing now stays on the Queue tab until it ends.
+                if k == 0 && Some(&e.track.uri) == now_uri.as_ref() {
+                    continue;
+                }
+                let played = self.sp_played_entry(e);
+                self.sp.history.tab_rows.push(played);
+            }
+            self.sp.history.tab_days = days(&self.sp.history.tab_rows, key.4.unwrap_or_default());
+            let (items, height) = tab_layout(&self.sp.history.tab_days.iter().map(|g| g.1).collect::<Vec<_>>());
+            self.sp.history.tab_items = items;
+            self.sp.history.tab_height = height;
+            self.sp.history.tab_key = key;
+            self.sp.history.tab_built = self.sp.history.tab_limit;
+        }
+        let more = self.sp.history.tab_order.len() > self.sp.history.tab_limit;
         // A selection follows its song.
         if let Some((i, u)) = self.sp.dock.selected.clone() {
+            let rows = &self.sp.history.tab_rows;
             if rows.get(i).is_none_or(|t| t.track.uri != u) {
                 self.sp.dock.selected = rows.iter().position(|t| t.track.uri == u).map(|j| (j, u));
             }
         }
         let focus = self.sp.focus;
-        let mut clicked: Option<(usize, bool)> = None;
-        let mut y = top;
-        let mut first = 0;
-        for ((label, n), shown) in groups.iter().zip(&fit) {
-            if *shown == 0 {
-                break;
-            }
-            text(&p, r.min.x + 14.0, y + 20.0, label, regular(11.0), sp::TEXT_TERTIARY, w - 28.0);
-            y += TAB_HEADING;
-            for i in first..first + shown {
+        let mut clicked: Option<(usize, RowClick)> = None;
+        let list = Rect::from_min_max(pos2(r.min.x, bar.max.y + 4.0), pos2(r.max.x, foot.min.y));
+        let height = self.sp.history.tab_height;
+        let mut near_end = false;
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        child.set_clip_rect(list);
+        egui::ScrollArea::vertical().id_salt("sp_history_tab").auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
+            ui.set_min_height(height);
+            near_end = vp.max.y + list.height() > height;
+            let o = ui.max_rect().min;
+            let p = ui.painter().clone();
+            // Only what's in view is copied out and drawn.
+            let items = &self.sp.history.tab_items;
+            let first = items.partition_point(|(y, it)| y + it.height() < vp.min.y);
+            let shown: Vec<(f32, TabItem, Option<Played>, String)> = items[first..]
+                .iter()
+                .take_while(|(y, _)| *y <= vp.max.y)
+                .map(|&(y, it)| match it {
+                    TabItem::Day(d) => (y, it, None, self.sp.history.tab_days.get(d).map(|g| g.0.clone()).unwrap_or_default()),
+                    TabItem::Song(i) => (y, it, self.sp.history.tab_rows.get(i).cloned(), String::new()),
+                })
+                .collect();
+            for (y, it, played, label) in shown {
+                let y = o.y + y;
+                let (TabItem::Song(i), Some(played)) = (it, played) else {
+                    text(&p, r.min.x + 14.0, y + 20.0, &label, regular(11.0), sp::TEXT_TERTIARY, w - 28.0);
+                    continue;
+                };
                 let row = Rect::from_min_size(pos2(r.min.x, y), vec2(w, TAB_ROW));
                 let resp = ui.interact(row, Id::new(("sp_history_tab_row", i)), Sense::click());
-                let played = &rows[i];
-                let selected = self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == played.track.uri);
+                let selected = self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == played.track.uri) || self.sp.picks.has("history_tab", i);
                 if selected {
                     p.rect_filled(row.shrink2(vec2(4.0, 0.0)), CornerRadius::same(2), if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
@@ -222,27 +303,44 @@ impl App {
                 let sel_text = selected && focus == Focus::Dock;
                 let t = &played.track;
                 self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(r.min.x + 12.0, y + 6.0), vec2(28.0, 28.0)), 0);
-                let when = played.when.clone();
-                let ww = text_width(&p, &when, regular(12.0));
+                let ww = text_width(&p, &played.when, regular(12.0));
                 text(&p, r.min.x + 50.0, y + 17.0, &t.name, regular(13.0), if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT }, w - 80.0 - ww);
                 text(&p, r.min.x + 50.0, y + 33.0, &t.artists_str(), regular(11.5), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::DOCK_SUB }, w - 80.0 - ww);
-                text_end(&p, row.max.x - 14.0, y + 25.0, &when, regular(12.0), if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME });
-                if let Some(play) = self.song_click(&resp) {
-                    clicked = Some((i, play));
+                text_end(&p, row.max.x - 14.0, y + 25.0, &played.when, regular(12.0), if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME });
+                if let Some(click) = self.song_click(&resp) {
+                    clicked = Some((i, click));
                 }
-                y += TAB_ROW;
             }
-            y += TAB_DAY_GAP;
-            first += n;
+            if self.sp.history.tab_rows.is_empty() {
+                text(&p, r.min.x + 14.0, o.y + 34.0, "Nothing played yet.", regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
+            }
+        });
+        if near_end && more {
+            self.sp.history.tab_limit += TAB_PAGE;
+            ui.ctx().request_repaint();
         }
-        if rows.is_empty() {
-            text(&p, r.min.x + 14.0, top + 38.0, "Nothing played yet.", regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
-        }
-        if let Some((i, double)) = clicked {
+        if let Some((i, click)) = clicked {
             self.sp.focus = Focus::Dock;
-            self.sp.dock.selected = Some((i, rows[i].track.uri.clone()));
-            if double {
-                self.play(PlayTarget::Tracks { uris: vec![rows[i].track.uri.clone()], index: Some(0), shuffle: false, context: None });
+            let track = self.sp.history.tab_rows[i].track.clone();
+            let uri = track.uri.clone();
+            let act = self.sp_row_click("history_tab", i, &uri, click, |app| app.sp.history.tab_rows.iter().map(|r| r.track.uri.clone()).collect());
+            match act {
+                RowAct::Keep => {}
+                RowAct::Deselect => {
+                    if self.sp.dock.selected.as_ref().is_some_and(|(s, _)| *s == i) {
+                        self.sp.dock.selected = None;
+                    }
+                }
+                _ => self.sp.dock.selected = Some((i, uri.clone())),
+            }
+            let target = PlayTarget::Tracks { uris: vec![uri], index: Some(0), shuffle: false, context: None };
+            match act {
+                RowAct::Play => self.play(target),
+                RowAct::Menu(at) => {
+                    let ctx = ui.ctx().clone();
+                    self.sp_open_track_menu(&ctx, at, "history_tab", track, Some(MenuPlay::Target(target)));
+                }
+                _ => {}
             }
         }
 
@@ -277,7 +375,7 @@ impl App {
         }
         let f = &key.4;
         let rows: Vec<Played> = self
-            .sp_played(true)
+            .sp_played(true, usize::MAX)
             .into_iter()
             .filter(|r| f.is_empty() || [r.track.name.as_str(), &r.track.artists_str(), r.track.album_name()].iter().any(|s| s.to_lowercase().contains(f.as_str())))
             .collect();
@@ -375,7 +473,7 @@ impl App {
         let layout = self.sp.history.layout.clone();
         let height = self.sp.history.height;
         let focus = self.sp.focus;
-        let mut picked: Option<(usize, bool)> = None;
+        let mut picked: Option<(usize, RowClick)> = None;
         egui::ScrollArea::vertical().id_salt("sp_history_page").auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
             ui.set_min_height(height);
             let o = ui.max_rect().min;
@@ -407,7 +505,7 @@ impl App {
                             let t = &played.track;
                             let row = Rect::from_min_max(pos2(dx + gut - 12.0, o.y + ty + 2.0), pos2(dx + right, o.y + ty + PAGE_ROW - 2.0));
                             let resp = ui.interact(row, Id::new(("sp_history_row", i)), Sense::click());
-                            let sel = self.sp.history.selected.as_deref() == Some(t.uri.as_str());
+                            let sel = self.sp.history.selected.as_deref() == Some(t.uri.as_str()) || self.sp.picks.has("history_page", i);
                             if sel {
                                 p.rect_filled(row, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                             }
@@ -423,10 +521,10 @@ impl App {
                             }
                             text_end(&p, dx + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
                             if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                                icons::paint(&p, Icon::Heart, pos2(dx + col_time - 34.0, o.y + ty + PAGE_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
+                                icons::paint(&p, Icon::Heart, pos2(dx + col_time - 34.0, o.y + ty + PAGE_ROW / 2.0), 0.75, sp::accent_liked());
                             }
-                            if let Some(play) = self.song_click(&resp) {
-                                picked = Some((i, play));
+                            if let Some(click) = self.song_click(&resp) {
+                                picked = Some((i, click));
                             }
                             ty += PAGE_ROW;
                         }
@@ -438,22 +536,41 @@ impl App {
                 text(&p, dx + c_title, o.y + 40.0, "Nothing played yet.", regular(13.0), sp::TEXT_TERTIARY, 300.0);
             }
         });
-        if let Some((i, double)) = picked {
+        if let Some((i, click)) = picked {
             self.sp.focus = Focus::Page;
-            self.sp.history.selected = Some(self.sp.history.rows[i].track.uri.clone());
-            if double {
-                self.sp_history_play(i, false);
+            let uri = self.sp.history.rows[i].track.uri.clone();
+            let act = self.sp_row_click("history_page", i, &uri, click, |app| app.sp.history.rows.iter().map(|r| r.track.uri.clone()).collect());
+            match act {
+                RowAct::Keep => {}
+                RowAct::Deselect => {
+                    if self.sp.history.selected.as_deref() == Some(uri.as_str()) {
+                        self.sp.history.selected = None;
+                    }
+                }
+                _ => self.sp.history.selected = Some(uri.clone()),
+            }
+            match act {
+                RowAct::Play => self.sp_history_play(i, false),
+                RowAct::Menu(at) => {
+                    let play = self.sp_history_target(i, false).map(MenuPlay::Target);
+                    let ctx = ui.ctx().clone();
+                    self.sp_open_track_menu(&ctx, at, "history_page", self.sp.history.rows[i].track.clone(), play);
+                }
+                _ => {}
             }
         }
     }
 
     /// Plays the shown history as a list of songs, from row `from`.
     fn sp_history_play(&mut self, from: usize, shuffle: bool) {
-        let uris: Vec<String> = self.sp.history.rows.iter().map(|r| r.track.uri.clone()).filter(|u| u.starts_with("spotify:")).collect();
-        if uris.is_empty() {
-            return;
+        if let Some(target) = self.sp_history_target(from, shuffle) {
+            self.play(target);
         }
-        self.play(PlayTarget::Tracks { uris, index: Some(from as u32), shuffle, context: None });
+    }
+
+    fn sp_history_target(&self, from: usize, shuffle: bool) -> Option<PlayTarget> {
+        let uris: Vec<String> = self.sp.history.rows.iter().map(|r| r.track.uri.clone()).filter(|u| u.starts_with("spotify:")).collect();
+        (!uris.is_empty()).then_some(PlayTarget::Tracks { uris, index: Some(from as u32), shuffle, context: None })
     }
 }
 
@@ -461,19 +578,21 @@ impl App {
 mod tests {
     use super::*;
 
-    /// The tab shows whole rows only: a row that would be cut off is left out, and a day's heading
-    /// needs room for a row under it.
+    /// The tab scrolls (18d): every day's heading, then its songs, a gap after each day; songs are
+    /// numbered through the days.
     #[test]
-    fn whole_rows_only() {
-        // 400 points: heading 28 + 5 rows (200) + gap 6 = 234; heading 28 → 262; 3 rows → 382; a
-        // fourth would end at 422.
-        assert_eq!(fit_rows(&[5, 4, 3], 0.0, 400.0), vec![5, 3, 0]);
-        // Exactly fits: the last row ends on the edge.
-        assert_eq!(fit_rows(&[2], 0.0, 28.0 + 80.0), vec![2]);
-        assert_eq!(fit_rows(&[2], 0.0, 28.0 + 79.0), vec![1]);
-        // No room for a heading and a row: the day isn't started.
-        assert_eq!(fit_rows(&[3, 3], 0.0, 28.0 + 120.0 + 6.0 + 60.0), vec![3, 0]);
-        assert_eq!(fit_rows(&[], 0.0, 500.0), Vec::<usize>::new());
+    fn tab_layout_runs_through_the_days() {
+        let (items, h) = tab_layout(&[2, 1]);
+        assert_eq!(
+            items,
+            vec![(0.0, TabItem::Day(0)), (28.0, TabItem::Song(0)), (68.0, TabItem::Song(1)), (114.0, TabItem::Day(1)), (142.0, TabItem::Song(2))]
+        );
+        assert_eq!(h, 142.0 + 40.0 + 6.0);
+        assert_eq!(tab_layout(&[]), (Vec::new(), 0.0));
+        // Sorted by where they start, so the rows in view are found by bisection.
+        let (items, _) = tab_layout(&[300, 5, 1000]);
+        assert!(items.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(items.iter().filter(|(_, it)| matches!(it, TabItem::Song(_))).count(), 1305);
     }
 
     #[test]

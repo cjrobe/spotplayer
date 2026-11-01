@@ -1918,6 +1918,11 @@ impl App {
             "lyrics_loading": self.lyrics_loading,
             "side": self.side.map(|t| match t { SideTab::Queue => "queue", SideTab::Lyrics => "lyrics" }),
             "dock_collapsed": self.sp.dock.collapsed,
+            // 18d: the song menu (its items, Add to playlist's entries) and the songs selected.
+            "sp_menu": self.sp_menu_state(),
+            "picks": {"list": self.sp.picks.list, "rows": self.sp.picks.rows.keys().collect::<Vec<_>>()},
+            "playlists_collapsed": self.settings.playlists_collapsed,
+            "accent": self.settings.accent,
             "playlists": playlists,
             "playlists_loaded": self.playlists_loaded,
             "playlists_source": self.playlists_source,

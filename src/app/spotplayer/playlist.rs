@@ -12,7 +12,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{Action, App, Page, PlayTarget, LIKED};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, text, text_end, text_width, Focus};
+use super::{clock, hand, regular, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick};
 use crate::api::Req;
 use crate::model::Track;
 
@@ -314,7 +314,8 @@ impl App {
         let partial = !liked && self.list_retry.contains_key(key) && loaded < total;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         child.set_clip_rect(list_rect);
-        let mut clicked: Option<(usize, bool)> = None;
+        let mut clicked: Option<(usize, usize, RowClick)> = None;
+        let list = format!("pl:{key}");
         let mut open_album: Option<String> = None;
         let mut retry = false;
         egui::ScrollArea::vertical().id_salt(("sp_playlist", key)).auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
@@ -328,13 +329,15 @@ impl App {
             let first = layout.runs.partition_point(|r| r.y + run_height(r.len) < vp.min.y);
             let last = layout.runs.partition_point(|r| r.y <= vp.max.y);
             // The tracks in view, copied out (a screenful), so covers can be drawn with `&mut self`.
-            let visible: Vec<(usize, usize, f32, Vec<(usize, Track)>)> = layout.runs[first..last.max(first)]
+            // Each song with its place in the list as shown (for the selection of several, 18d).
+            let visible: Vec<(usize, usize, f32, Vec<(usize, usize, Track)>)> = layout.runs[first..last.max(first)]
                 .iter()
                 .enumerate()
                 .map(|(n, r)| {
                     let tracks = layout.shown[r.start..r.start + r.len]
                         .iter()
-                        .filter_map(|&i| self.lists.get(key).and_then(|l| l.tracks.get(i)).map(|t| (i, t.clone())))
+                        .enumerate()
+                        .filter_map(|(k, &i)| self.lists.get(key).and_then(|l| l.tracks.get(i)).map(|t| (r.start + k, i, t.clone())))
                         .collect();
                     (first + n, r.len, r.y, tracks)
                 })
@@ -346,7 +349,7 @@ impl App {
             for (ri, n, ry, tracks) in visible {
                 let y0 = origin.y + ry;
                 let inner = (n as f32 * ROW).max(COVER);
-                let Some((_, first_t)) = tracks.first() else { continue };
+                let Some((_, _, first_t)) = tracks.first() else { continue };
                 let cov = Rect::from_min_size(pos2(x(cols.left), y0 + PAD), vec2(COVER, COVER));
                 self.cover_in(ui, first_t.cover(300), cov, 0);
                 let cresp = ui.interact(cov, Id::new(("sp_pl_cover", key, ri)), Sense::click());
@@ -356,11 +359,11 @@ impl App {
                 }
                 let first_artists = first_t.artists_str();
                 let mut ty = y0 + PAD + (inner - n as f32 * ROW) / 2.0;
-                for (j, (i, t)) in tracks.iter().enumerate() {
+                for (j, (pos, i, t)) in tracks.iter().enumerate() {
                     let row = Rect::from_min_max(pos2(x(cols.num) - 8.0, ty), pos2(x(cols.right), ty + ROW));
                     let resp = ui.interact(row, Id::new(("sp_pl_row", key, *i)), Sense::click());
                     let playing = now_uri.as_deref() == Some(t.uri.as_str());
-                    let sel = selected.as_ref().is_some_and(|(_, si, su)| si == i && *su == t.uri);
+                    let sel = selected.as_ref().is_some_and(|(_, si, su)| si == i && *su == t.uri) || self.sp.picks.has(&list, *pos);
                     let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + ROW - 2.0));
                     if sel {
                         p.rect_filled(band, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
@@ -370,11 +373,11 @@ impl App {
                     let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
                     let base = ty + 20.5;
                     if playing {
-                        icons::paint(&p, Icon::Speaker, pos2(x(cols.num) + 4.0, ty + ROW / 2.0), 0.8, sp::ACCENT_PLAYING);
+                        icons::paint(&p, Icon::Speaker, pos2(x(cols.num) + 4.0, ty + ROW / 2.0), 0.8, sp::accent_playing());
                     } else {
                         text(&p, x(cols.num), base, &(i + 1).to_string(), regular(12.0), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, 28.0);
                     }
-                    let title_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
+                    let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
                     text(&p, x(cols.c_title), base, &t.name, regular(13.5), title_c, cols.c_artist - cols.c_title - 16.0);
                     // The artist and album once per run; a later song by someone else names them.
                     let artists = t.artists_str();
@@ -386,12 +389,12 @@ impl App {
                     }
                     // Liked Songs are all liked: the heart only says something on a playlist.
                     if !liked && t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 34.0, ty + ROW / 2.0), 0.75, sp::ACCENT_LIKED);
+                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 34.0, ty + ROW / 2.0), 0.75, sp::accent_liked());
                     }
-                    let time_c = if playing { sp::ACCENT_PLAYING } else { second };
+                    let time_c = if playing { sp::accent_playing() } else { second };
                     text_end(&p, x(cols.col_time) + 22.0, base, &clock(t.duration_ms), regular(12.5), time_c);
-                    if let Some(play) = self.song_click(&resp) {
-                        clicked = Some((*i, play));
+                    if let Some(click) = self.song_click(&resp) {
+                        clicked = Some((*pos, *i, click));
                     }
                     ty += ROW;
                 }
@@ -437,12 +440,33 @@ impl App {
         if retry {
             self.actions.push(Action::RetryList(key.to_string()));
         }
-        if let Some((i, double)) = clicked {
+        if let Some((pos, i, click)) = clicked {
             self.sp.focus = Focus::Page;
             let uri_i = self.lists.get(key).and_then(|l| l.tracks.get(i)).map(|t| t.uri.clone()).unwrap_or_default();
-            self.sp.playlist.selected = Some((key.to_string(), i, uri_i));
-            if double {
-                self.sp_playlist_play(key, uri, liked, Some(i), self.player.shuffle);
+            let k = key.to_string();
+            let act = self.sp_row_click(&list, pos, &uri_i, click, move |app| {
+                let tracks = app.lists.get(&k).map(|l| &l.tracks[..]).unwrap_or(&[]);
+                app.sp.playlist.layout.shown.iter().filter_map(|&i| tracks.get(i).map(|t| t.uri.clone())).collect()
+            });
+            match act {
+                RowAct::Keep => {}
+                RowAct::Deselect => {
+                    if self.sp.playlist.selected.as_ref().is_some_and(|(_, si, _)| *si == i) {
+                        self.sp.playlist.selected = None;
+                    }
+                }
+                _ => self.sp.playlist.selected = Some((key.to_string(), i, uri_i)),
+            }
+            match act {
+                RowAct::Play => self.sp_playlist_play(key, uri, liked, Some(i), self.player.shuffle),
+                RowAct::Menu(at) => {
+                    let play = self.sp_playlist_target(key, uri, liked, Some(i), self.player.shuffle).map(MenuPlay::Target);
+                    if let Some(t) = self.lists.get(key).and_then(|l| l.tracks.get(i)).cloned() {
+                        let ctx = ui.ctx().clone();
+                        self.sp_open_track_menu(&ctx, at, &list, t, play);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -451,7 +475,14 @@ impl App {
     /// A playlist in its own order plays as its context; sorted or filtered, it plays the songs
     /// as shown, still named after the playlist. Liked Songs plays its songs as Nanofy did.
     fn sp_playlist_play(&mut self, key: &str, uri: &str, liked: bool, from: Option<usize>, shuffle: bool) {
-        let Some(list) = self.lists.get(key) else { return };
+        if let Some(target) = self.sp_playlist_target(key, uri, liked, from, shuffle) {
+            self.play(target);
+        }
+    }
+
+    /// What `sp_playlist_play` plays.
+    fn sp_playlist_target(&self, key: &str, uri: &str, liked: bool, from: Option<usize>, shuffle: bool) -> Option<PlayTarget> {
+        let list = self.lists.get(key)?;
         let shown = &self.sp.playlist.layout.shown;
         let whole = shown.len() == list.tracks.len() && self.sp.playlist.sort == Sort::Custom;
         let target = if !liked && whole {
@@ -470,7 +501,7 @@ impl App {
                 context: (!liked).then(|| uri.to_string()),
             }
         };
-        self.play(target);
+        Some(target)
     }
 
     fn sp_playlist_sort_menu(&mut self, ui: &mut Ui, button: Rect, liked: bool) {

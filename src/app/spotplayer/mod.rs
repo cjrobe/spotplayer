@@ -19,6 +19,7 @@ mod dock;
 mod history;
 pub mod icons;
 mod lyrics;
+mod menu;
 mod notices;
 mod playlist;
 mod release;
@@ -35,6 +36,7 @@ use super::theme::{self, sp};
 use super::{App, Page, LIKED};
 use icons::Icon;
 pub(super) use dock::DockTab;
+pub(super) use menu::{MenuPlay, RowAct};
 pub(super) use notices::status_left;
 
 pub const TITLE_H: f32 = 40.0;
@@ -76,6 +78,9 @@ pub struct State {
     /// (album id, track index) of the selected song on the release page.
     pub release_selected: Option<(String, usize)>,
     pub scrub: transport::Scrub,
+    /// 18d: the songs selected with Ctrl- and Shift-click, and the song menu.
+    pub picks: menu::Picks,
+    pub track_menu: Option<menu::TrackMenu>,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,
@@ -219,45 +224,63 @@ pub(super) fn hand(r: &egui::Response) {
 
 // ------------------------------------------------------------------------------------ song rows
 
-/// What a click on a song row asks for (18c): `Some(true)` select the song and play it,
-/// `Some(false)` only select it. Double-click mode (`single` off, the default) is as before: a
-/// click selects, a double-click plays. Single-click mode: a plain click plays at once; a Ctrl-,
-/// Shift- or right-click only selects; the later clicks of a double- or triple-click do nothing
-/// more (the first one already played).
-pub(in crate::app) fn song_click(resp: &egui::Response, single: bool) -> Option<bool> {
-    if !single {
-        return if resp.double_clicked() {
-            Some(true)
-        } else if resp.clicked() {
-            Some(false)
-        } else {
-            None
-        };
-    }
+/// What a click on a song row asks for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RowClick {
+    /// Select it (a plain click in double-click mode).
+    Select,
+    /// Select it and play from it.
+    Play,
+    /// Ctrl-click: add it to the selection or take it out (18d).
+    Toggle,
+    /// Shift-click: select from the last row clicked to this one (18d).
+    Range,
+    /// Right-click: the song menu, here (18d).
+    Menu(Pos2),
+}
+
+/// What a click on a song row asks for (18c, 18d). Double-click mode (`single` off, the default):
+/// a click selects, a double-click plays. Single-click mode: a plain click plays at once, and the
+/// later clicks of a double- or triple-click add nothing (the first one already played). In both,
+/// Ctrl-click adds to the selection or takes out, Shift-click selects a run, right-click opens the
+/// menu; none of those plays.
+pub(in crate::app) fn song_click(resp: &egui::Response, single: bool) -> Option<RowClick> {
     if resp.secondary_clicked() {
-        return Some(false);
+        let at = resp.interact_pointer_pos().unwrap_or(resp.rect.center());
+        return Some(RowClick::Menu(at));
     }
     if !resp.clicked() {
         return None;
     }
-    let (repeat, held) = resp.ctx.input(|i| {
+    let (repeat, ctrl, shift) = resp.ctx.input(|i| {
         let primary = egui::PointerButton::Primary;
         let repeat = i.pointer.button_double_clicked(primary) || i.pointer.button_triple_clicked(primary);
         // Held now, or carried by the click itself (scripted clicks carry them on the event).
-        let held = |m: &egui::Modifiers| m.ctrl || m.shift || m.command;
-        let on_event = i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if held(modifiers)));
-        (repeat, held(&i.modifiers) || on_event)
+        let mut mods = i.modifiers;
+        for e in &i.events {
+            if let egui::Event::PointerButton { modifiers, .. } = e {
+                mods = mods | *modifiers;
+            }
+        }
+        (repeat, mods.ctrl || mods.command, mods.shift)
     });
-    if repeat {
-        None
-    } else {
-        Some(!held)
+    if ctrl {
+        return (!repeat).then_some(RowClick::Toggle);
+    }
+    if shift {
+        return (!repeat).then_some(RowClick::Range);
+    }
+    match (single, repeat) {
+        (true, true) => None,
+        (true, false) => Some(RowClick::Play),
+        (false, _) if resp.double_clicked() => Some(RowClick::Play),
+        (false, _) => Some(RowClick::Select),
     }
 }
 
 impl App {
     /// `song_click` in the mode Settings › Playback sets.
-    pub(in crate::app) fn song_click(&self, resp: &egui::Response) -> Option<bool> {
+    pub(in crate::app) fn song_click(&self, resp: &egui::Response) -> Option<RowClick> {
         song_click(resp, self.settings.single_click_play)
     }
 
@@ -284,6 +307,8 @@ impl App {
 impl App {
     /// Draws the whole window. Returns the page rect (the lyrics float over it).
     pub(super) fn spotplayer_frame(&mut self, ui: &mut Ui) -> Rect {
+        // The accent as Settings › Appearance has it (18d): a change shows in this frame.
+        sp::set_accent(sp::parse_accent(&self.settings.accent));
         if self.active == super::ActiveTab::Home {
             self.go_main(Page::Albums);
         }
@@ -360,6 +385,7 @@ impl App {
         self.sp_notices(ui.ctx(), page);
         self.sp_search_dropdown(ui.ctx());
         self.sp_app_menu(ui.ctx());
+        self.sp_track_menu(ui.ctx());
         self.sp_window_edges(ui.ctx());
         page
     }
@@ -558,7 +584,7 @@ impl App {
         let current = self.page().clone();
         egui::ScrollArea::vertical().id_salt("sp_sidebar").auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-            label_row(ui, "LIBRARY", 40.0, None);
+            label_row(ui, "LIBRARY", 40.0, None, None);
             for (name, count, icon, page) in rows {
                 // An artist's page belongs to Artists: the index stays beside it. A release you
                 // saved belongs to Albums (22: one you didn't leaves nothing current).
@@ -587,7 +613,7 @@ impl App {
                         self.sp_sidebar_play(None);
                     }
                 } else if from_here {
-                    icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::ACCENT_PLAYING);
+                    icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::accent_playing());
                 } else if count > 0 {
                     text_end(p, rect.max.x - 16.0, rect.min.y + 21.0, &thousands(count), regular(12.0), sp::TEXT_TERTIARY);
                 }
@@ -596,8 +622,19 @@ impl App {
                 }
             }
             ui.add_space(16.0);
-            if label_row(ui, "PLAYLISTS", 30.0, Some(Icon::Plus)) && self.logged_in() {
+            // PLAYLISTS folds away (18d): a click on the heading, kept with the settings.
+            let open = !self.settings.playlists_collapsed;
+            let (plus, fold) = label_row(ui, "PLAYLISTS", 30.0, Some(Icon::Plus), Some(open));
+            if plus && self.logged_in() {
                 self.actions.push(super::Action::OpenEditor(None));
+            }
+            if fold {
+                let ctx = ui.ctx().clone();
+                self.apply_setting(&ctx, |s| s.playlists_collapsed = !s.playlists_collapsed);
+            }
+            if !open {
+                ui.add_space(12.0);
+                return;
             }
             // Folders first in rootlist order, each with its playlists, then the loose ones.
             let in_folder: HashSet<String> = self.folders.iter().flat_map(|f| f.playlists.iter().cloned()).collect();
@@ -650,7 +687,7 @@ impl App {
         if play.shown {
             icons::paint(p, Icon::Play, play.at, 0.7, sp::TEXT);
         } else if playing {
-            icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::ACCENT_PLAYING);
+            icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::accent_playing());
         }
         if play.clicked {
             self.sp_sidebar_play(Some(id));
@@ -740,17 +777,31 @@ fn sidebar_play_button(ui: &mut Ui, row: Rect, row_resp: &egui::Response, salt: 
 }
 
 /// "LIBRARY", "PLAYLISTS": the small gray section label, with an optional icon button at the
-/// right. Returns whether the button was clicked.
-fn label_row(ui: &mut Ui, label: &str, h: f32, button: Option<Icon>) -> bool {
+/// right and, for a section that folds (`fold`: whether it's open), a chevron after the label as
+/// a folder's; a click on the label folds it. Returns whether the button and the label were
+/// clicked.
+fn label_row(ui: &mut Ui, label: &str, h: f32, button: Option<Icon>, fold: Option<bool>) -> (bool, bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(SIDEBAR_W, h), Sense::hover());
     let base = rect.max.y - 10.0;
-    text(ui.painter(), rect.min.x + 18.0, base, label, regular(11.0), sp::TEXT_TERTIARY, 120.0);
-    let Some(icon) = button else { return false };
+    let mut folded = false;
+    if let Some(open) = fold {
+        // The heading's whole width less the button's cell.
+        let hit = Rect::from_min_max(rect.min, pos2(rect.max.x - 36.0, rect.max.y));
+        let resp = ui.interact(hit, Id::new(("sp_label_fold", label)), Sense::click());
+        hand(&resp);
+        let ink = if resp.hovered() { sp::TEXT_SECONDARY } else { sp::TEXT_TERTIARY };
+        let t = text(ui.painter(), rect.min.x + 18.0, base, label, regular(11.0), ink, 120.0);
+        icons::paint(ui.painter(), if open { Icon::ChevronDown } else { Icon::ChevronRight }, pos2(t.max.x + 10.0, base - 4.0), 0.8, ink);
+        folded = resp.clicked();
+    } else {
+        text(ui.painter(), rect.min.x + 18.0, base, label, regular(11.0), sp::TEXT_TERTIARY, 120.0);
+    }
+    let Some(icon) = button else { return (false, folded) };
     let c = pos2(rect.max.x - 22.0, base - 4.0);
     let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), Id::new(("sp_label_button", label)), Sense::click());
     hand(&resp);
     icons::paint(ui.painter(), icon, c, 1.0, if resp.hovered() { sp::TEXT } else { sp::TEXT_TERTIARY });
-    resp.clicked()
+    (resp.clicked(), folded)
 }
 
 fn toggle_maximized(ctx: &egui::Context) {
@@ -778,7 +829,7 @@ mod tests {
 
     /// What `song_click` says, frame by frame, for a row under the pointer given these clicks
     /// (button, modifiers, time of the press; each released 50 ms later).
-    fn clicks(single: bool, presses: &[(PointerButton, Modifiers, f64)]) -> Vec<Option<bool>> {
+    fn clicks(single: bool, presses: &[(PointerButton, Modifiers, f64)]) -> Vec<Option<RowClick>> {
         let ctx = egui::Context::default();
         let row = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 28.0));
         let at = pos2(60.0, 20.0);
@@ -805,20 +856,24 @@ mod tests {
 
     #[test]
     fn single_and_double_click_modes() {
+        use RowClick::*;
         let (l, r, none) = (PointerButton::Primary, PointerButton::Secondary, Modifiers::NONE);
         let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
         let shift = Modifiers { shift: true, ..Modifiers::NONE };
-        // Double-click mode, as before: a click selects, a double-click plays, a right-click does nothing here.
-        assert_eq!(clicks(false, &[(l, none, 1.0)]), [Some(false)]);
-        assert_eq!(clicks(false, &[(l, none, 1.0), (l, none, 1.15)]), [Some(false), Some(true)]);
-        assert_eq!(clicks(false, &[(r, none, 1.0)]), []);
+        let menu = Some(Menu(pos2(60.0, 20.0)));
+        // Double-click mode, as before: a click selects, a double-click plays.
+        assert_eq!(clicks(false, &[(l, none, 1.0)]), [Some(Select)]);
+        assert_eq!(clicks(false, &[(l, none, 1.0), (l, none, 1.15)]), [Some(Select), Some(Play)]);
+        assert_eq!(clicks(false, &[(r, none, 1.0)]), [menu]);
         // Single-click mode: a plain click plays at once, and the double-click's second click adds nothing.
-        assert_eq!(clicks(true, &[(l, none, 1.0)]), [Some(true)]);
-        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 1.15)]), [Some(true)]);
-        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 2.0)]), [Some(true), Some(true)]);
-        // Ctrl-, Shift- and right-click only select.
-        assert_eq!(clicks(true, &[(l, ctrl, 1.0)]), [Some(false)]);
-        assert_eq!(clicks(true, &[(l, shift, 1.0)]), [Some(false)]);
-        assert_eq!(clicks(true, &[(r, none, 1.0)]), [Some(false)]);
+        assert_eq!(clicks(true, &[(l, none, 1.0)]), [Some(Play)]);
+        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 1.15)]), [Some(Play)]);
+        assert_eq!(clicks(true, &[(l, none, 1.0), (l, none, 2.0)]), [Some(Play), Some(Play)]);
+        // Ctrl-, Shift- and right-click never play, in either mode.
+        for single in [true, false] {
+            assert_eq!(clicks(single, &[(l, ctrl, 1.0)]), [Some(Toggle)]);
+            assert_eq!(clicks(single, &[(l, shift, 1.0)]), [Some(Range)]);
+            assert_eq!(clicks(single, &[(r, none, 1.0)]), [menu]);
+        }
     }
 }
