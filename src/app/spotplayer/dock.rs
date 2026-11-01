@@ -23,12 +23,25 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{App, Page, SideTab};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, semibold, text, text_end, Focus, COLLAPSE_W, DOCK_EDGE};
+use super::{base, FS_LABEL, FS_ROW, FS_SMALL, clock, hand, regular, semibold, text, text_end, Focus, COLLAPSE_W, DOCK_EDGE};
 use crate::api::Req;
 use crate::model::Track;
 
 /// How many more times the queue is asked for while a Play next song isn't in it yet.
 const PLAY_NEXT_TRIES: u8 = 4;
+
+// The dock's parts at TopPlayer's proportions (its panel.py × 0.4, 18e): the tab bar 27 with
+// 10-point labels, the strip under it 20, single-line rows 20 (a 16 cover, the artist after the
+// title), two-line rows 32 (a 24 cover), the footer 29.
+pub(super) const TAB_H: f32 = 27.0;
+pub(super) const STRIP_H: f32 = 20.0;
+pub(super) const ROW_H: f32 = 20.0;
+pub(super) const TWO_LINE_H: f32 = 32.0;
+pub(super) const FOOT_H: f32 = 29.0;
+/// Titles start here, after the cover column.
+pub(super) const TEXT_X: f32 = 40.0;
+/// Room kept at the right for the time.
+const TIME_ROOM: f32 = 50.0;
 
 #[derive(Default)]
 pub struct DockState {
@@ -292,13 +305,13 @@ impl App {
         let x0 = full.min.x + DOCK_EDGE;
         let w = full.max.x - x0;
         for (i, tab) in DockTab::ALL.into_iter().enumerate() {
-            let cell = Rect::from_min_size(pos2(x0, full.min.y + 44.0 * i as f32), vec2(w, 44.0));
+            let cell = Rect::from_min_size(pos2(x0, full.min.y + TAB_H * i as f32), vec2(w, TAB_H));
             let resp = ui.interact(cell, Id::new(("sp_dock_rail", i)), Sense::click());
             hand(&resp);
             if resp.hovered() {
                 p.rect_filled(cell, CornerRadius::ZERO, sp::SURFACE_CELL);
             }
-            icons::paint(&p, tab.icon(), cell.center(), 0.9, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
+            icons::paint(&p, tab.icon(), cell.center(), 0.6, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
             if resp.clicked() {
                 self.sp_dock_show(tab);
                 ui.ctx().request_repaint();
@@ -314,12 +327,12 @@ impl App {
         let w = r.width();
 
         // Tabs: History, Queue, Lyrics, sharing the width less the collapse cell at the right end.
-        let tabs = Rect::from_min_size(r.min, vec2(w, 44.0));
+        let tabs = Rect::from_min_size(r.min, vec2(w, TAB_H));
         p.rect_filled(tabs, CornerRadius::ZERO, sp::SURFACE_BAR);
         let current = self.sp_dock_tab();
         let tab_w = (w - COLLAPSE_W) / 3.0;
         for (i, tab) in DockTab::ALL.into_iter().enumerate() {
-            let cell = Rect::from_min_size(pos2(r.min.x + tab_w * i as f32, r.min.y), vec2(tab_w, 44.0));
+            let cell = Rect::from_min_size(pos2(r.min.x + tab_w * i as f32, r.min.y), vec2(tab_w, TAB_H));
             let on = tab == current;
             if on {
                 p.rect_filled(Rect::from_min_max(pos2(cell.min.x, cell.min.y + 2.0), cell.max), CornerRadius::ZERO, sp::SURFACE_DOCK);
@@ -327,20 +340,20 @@ impl App {
             let resp = ui.interact(cell, Id::new(("sp_dock_tab", i)), Sense::click());
             hand(&resp);
             let label = tab.label();
-            let tw = super::text_width(&p, label, regular(14.0));
-            text(&p, cell.center().x - tw / 2.0, cell.min.y + 28.0, label, regular(14.0), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, tab_w);
+            let tw = super::text_width(&p, label, regular(FS_SMALL));
+            text(&p, cell.center().x - tw / 2.0, base(cell.min.y, TAB_H, FS_SMALL), label, regular(FS_SMALL), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, tab_w);
             if resp.clicked() && !on {
                 self.sp_dock_show(tab);
             }
         }
         // Collapse to the rail (38): a chevron pointing at the window's edge.
-        let cell = Rect::from_min_max(pos2(r.max.x - COLLAPSE_W, r.min.y), pos2(r.max.x, r.min.y + 44.0));
+        let cell = Rect::from_min_max(pos2(r.max.x - COLLAPSE_W, r.min.y), pos2(r.max.x, r.min.y + TAB_H));
         let resp = ui.interact(cell, Id::new("sp_dock_collapse"), Sense::click());
         hand(&resp);
         if resp.hovered() {
             p.rect_filled(cell, CornerRadius::ZERO, sp::SURFACE_CELL);
         }
-        icons::paint(&p, Icon::ChevronRight, cell.center(), 1.3, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
+        icons::paint(&p, Icon::ChevronRight, cell.center(), 0.9, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
         if resp.clicked() {
             self.sp_dock_collapse();
             ui.ctx().request_repaint();
@@ -376,16 +389,17 @@ impl App {
             })
             .collect();
 
-        let bar = Rect::from_min_size(pos2(r.min.x, tabs.max.y), vec2(w, 30.0));
+        let bar = Rect::from_min_size(pos2(r.min.x, tabs.max.y), vec2(w, STRIP_H));
         p.rect_filled(bar, CornerRadius::ZERO, sp::DOCK_SOURCE_BAR);
         let source = context.as_ref().map(|(name, _)| format!("Playing from {name}")).unwrap_or_else(|| "Up next".into());
         let count = format!("{} song{}", rows.len(), if rows.len() == 1 { "" } else { "s" });
-        let cw = super::text_width(&p, &count, regular(12.0));
-        text(&p, bar.min.x + 14.0, bar.min.y + 20.0, &source, regular(12.0), sp::TEXT_SECONDARY, w - cw - 40.0);
-        text_end(&p, bar.max.x - 14.0, bar.min.y + 20.0, &count, regular(12.0), sp::TEXT_TERTIARY);
+        let cw = super::text_width(&p, &count, regular(FS_SMALL));
+        let by = base(bar.min.y, STRIP_H, FS_SMALL);
+        text(&p, bar.min.x + 10.0, by, &source, regular(FS_SMALL), sp::TEXT_SECONDARY, w - cw - 30.0);
+        text_end(&p, bar.max.x - 10.0, by, &count, regular(FS_SMALL), sp::TEXT_TERTIARY);
 
-        let footer = Rect::from_min_max(pos2(r.min.x, r.max.y - 46.0), r.max);
-        let list = Rect::from_min_max(pos2(r.min.x, bar.max.y + 2.0), pos2(r.max.x, footer.min.y));
+        let footer = Rect::from_min_max(pos2(r.min.x, r.max.y - FOOT_H), r.max);
+        let list = Rect::from_min_max(pos2(r.min.x, bar.max.y + 3.0), pos2(r.max.x, footer.min.y));
         let lines = if queued.is_empty() {
             group(&rows, &shown)
         } else {
@@ -410,16 +424,15 @@ impl App {
                         continue;
                     }
                     Line::Label(label) => {
-                        let (rect, _) = ui.allocate_exact_size(vec2(w, 26.0), Sense::hover());
-                        text(ui.painter(), rect.min.x + 14.0, rect.min.y + 19.0, label, regular(11.0), sp::TEXT_TERTIARY, w - 28.0);
+                        let (rect, _) = ui.allocate_exact_size(vec2(w, 17.0), Sense::hover());
+                        text(ui.painter(), rect.min.x + 10.0, rect.min.y + 12.0, label, regular(FS_LABEL), sp::TEXT_TERTIARY, w - 20.0);
                         continue;
                     }
                     Line::Single(i) | Line::Album(i) | Line::Song(i) | Line::SongCover(i) => *i,
                 };
                 let h = match line {
-                    Line::Single(_) => 40.0,
-                    Line::Album(_) => 36.0,
-                    _ => 26.0,
+                    Line::Album(_) => TWO_LINE_H,
+                    _ => ROW_H,
                 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
                 let p = ui.painter().clone();
@@ -428,38 +441,44 @@ impl App {
                 let selected = (self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == t.uri) || self.sp.picks.has("queue", i)) && !matches!(line, Line::Album(_));
                 if selected {
                     let band = if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE };
-                    p.rect_filled(rect.shrink2(vec2(4.0, 0.0)), CornerRadius::same(2), band);
+                    p.rect_filled(rect.shrink2(vec2(3.0, 0.0)), CornerRadius::same(2), band);
                 }
                 // An album's line in the queue isn't a song: no hover, no click.
                 if !matches!(line, Line::Album(_)) {
-                    self.song_row_hover(ui, &p, rect, rect.shrink2(vec2(4.0, 0.0)), selected, true);
+                    self.song_row_hover(ui, &p, rect, rect.shrink2(vec2(3.0, 0.0)), selected, true);
                 }
                 let sel_text = selected && focus == Focus::Dock;
                 let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::DOCK_TEXT };
                 let sub_c = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::DOCK_SUB };
                 let time_c = if playing { sp::accent_playing() } else if sel_text { sp::DOCK_TIME_SELECTED } else { sp::DOCK_TIME };
                 let x = rect.min.x;
+                let by = base(rect.min.y, ROW_H, FS_ROW);
                 match line {
                     Line::Single(_) => {
-                        self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 12.0, rect.min.y + 6.0), vec2(28.0, 28.0)), 0);
-                        text(&p, x + 50.0, rect.min.y + 17.0, &t.name, regular(13.0), title_c, w - 110.0);
-                        text(&p, x + 50.0, rect.min.y + 33.0, &t.artists_str(), regular(11.5), sub_c, w - 110.0);
-                        text_end(&p, rect.max.x - 14.0, rect.min.y + 25.0, &clock(t.duration_ms), regular(12.0), time_c);
+                        // One line: a 16 cover, the title, the artist after it in the gray, the time.
+                        self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 12.0, rect.min.y + 2.0), vec2(16.0, 16.0)), 0);
+                        let title = text(&p, x + TEXT_X, by, &t.name, regular(FS_ROW), title_c, w - TEXT_X - TIME_ROOM);
+                        let ax = title.max.x + 8.0;
+                        if ax < x + w - TIME_ROOM - 20.0 {
+                            text(&p, ax, by, &t.artists_str(), regular(FS_ROW), sub_c, x + w - TIME_ROOM - ax);
+                        }
+                        text_end(&p, rect.max.x - 10.0, by, &clock(t.duration_ms), regular(FS_ROW), time_c);
                     }
                     Line::Album(_) => {
-                        self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 12.0, rect.min.y + 4.0), vec2(28.0, 28.0)), 0);
-                        text(&p, x + 50.0, rect.min.y + 15.0, t.album_name(), semibold(12.0), sp::DOCK_ALBUM, w - 110.0);
+                        self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 8.0, rect.min.y + 4.0), vec2(24.0, 24.0)), 0);
+                        text(&p, x + TEXT_X, rect.min.y + 13.5, t.album_name(), semibold(FS_ROW), sp::DOCK_ALBUM, w - TEXT_X - 14.0);
                         let artist = t.album.as_ref().map(|a| a.artists_str()).unwrap_or_else(|| t.artists_str());
-                        text(&p, x + 50.0, rect.min.y + 30.0, &artist, regular(11.5), sp::DOCK_SUB, w - 110.0);
+                        text(&p, x + TEXT_X, rect.min.y + 26.5, &artist, regular(FS_ROW), sp::DOCK_SUB, w - TEXT_X - 14.0);
                     }
                     _ => {
                         if matches!(line, Line::SongCover(_)) {
-                            self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 12.0, rect.min.y + 1.0), vec2(28.0, 28.0)), 0);
+                            // The album's 24 cover beside its first title, running into the next row.
+                            self.cover_in(ui, t.cover(64), Rect::from_min_size(pos2(x + 8.0, rect.min.y + 2.0), vec2(24.0, 24.0)), 0);
                         } else if playing {
-                            icons::paint(&p, Icon::Speaker, pos2(x + 26.0, rect.min.y + 13.0), 0.7, sp::accent_playing());
+                            icons::paint(&p, Icon::Speaker, pos2(x + 20.0, rect.center().y), 0.55, sp::accent_playing());
                         }
-                        text(&p, x + 50.0, rect.min.y + 18.0, &t.name, regular(13.0), title_c, w - 110.0);
-                        text_end(&p, rect.max.x - 14.0, rect.min.y + 18.0, &clock(t.duration_ms), regular(12.0), time_c);
+                        text(&p, x + TEXT_X, by, &t.name, regular(FS_ROW), title_c, w - TEXT_X - TIME_ROOM);
+                        text_end(&p, rect.max.x - 10.0, by, &clock(t.duration_ms), regular(FS_ROW), time_c);
                     }
                 }
                 if !matches!(line, Line::Album(_)) {
@@ -469,9 +488,9 @@ impl App {
                 }
             }
             if rows.is_empty() {
-                ui.add_space(24.0);
-                let (rect, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
-                text(ui.painter(), rect.min.x + 14.0, rect.min.y + 14.0, "Nothing queued.", regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
+                ui.add_space(16.0);
+                let (rect, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+                text(ui.painter(), rect.min.x + 10.0, rect.min.y + 10.0, "Nothing queued.", regular(FS_ROW), sp::TEXT_TERTIARY, w - 20.0);
             }
         });
         if let Some((i, click)) = clicked {
@@ -511,9 +530,12 @@ impl App {
         let p = ui.painter().clone();
         p.rect_filled(f, CornerRadius::ZERO, sp::SURFACE_BAR);
         let awake = at.is_some();
-        let mut bx = f.min.x + 10.0;
+        // TopPlayer's footer: the move buttons 17 by 15 on a 21.2 pitch, CLEAR and SAVE 15 tall with
+        // 8.8-point labels, the 76 by 20 filter at the right.
+        let mut bx = f.min.x + 6.4;
+        let by = f.min.y + 8.0;
         for n in 0..4 {
-            let b = Rect::from_min_size(pos2(bx, f.min.y + 10.0), vec2(26.0, 26.0));
+            let b = Rect::from_min_size(pos2(bx, by), vec2(17.0, 15.0));
             let resp = ui.interact(b, Id::new(("sp_dock_move", n)), if awake { Sense::click() } else { Sense::hover() });
             if awake {
                 hand(&resp);
@@ -525,25 +547,26 @@ impl App {
             };
             p.rect_filled(b, CornerRadius::same(2), fill);
             let c = if awake { sp::DOCK_BUTTON_TEXT_AWAKE } else { sp::DOCK_BUTTON_TEXT };
-            let m = b.center();
+            // TopPlayer's 18-unit triangles: the 12-wide glyphs at 0.6.
+            let (m, k) = (b.center(), 0.6);
             let tri = |up: bool, dy: f32| {
                 let pts = if up {
-                    vec![pos2(m.x - 6.0, m.y + 4.0 + dy), pos2(m.x + 6.0, m.y + 4.0 + dy), pos2(m.x, m.y - 5.0 + dy)]
+                    vec![pos2(m.x - 6.0 * k, m.y + (4.0 + dy) * k), pos2(m.x + 6.0 * k, m.y + (4.0 + dy) * k), pos2(m.x, m.y + (dy - 5.0) * k)]
                 } else {
-                    vec![pos2(m.x - 6.0, m.y - 4.0 + dy), pos2(m.x + 6.0, m.y - 4.0 + dy), pos2(m.x, m.y + 5.0 + dy)]
+                    vec![pos2(m.x - 6.0 * k, m.y + (dy - 4.0) * k), pos2(m.x + 6.0 * k, m.y + (dy - 4.0) * k), pos2(m.x, m.y + (5.0 + dy) * k)]
                 };
                 p.add(egui::Shape::convex_polygon(pts, c, egui::Stroke::NONE));
             };
             match n {
                 0 => {
-                    p.rect_filled(Rect::from_min_size(pos2(m.x - 6.0, m.y - 7.0), vec2(12.0, 2.0)), CornerRadius::ZERO, c);
+                    p.rect_filled(Rect::from_min_size(pos2(m.x - 6.0 * k, m.y - 7.0 * k), vec2(12.0 * k, 2.0 * k)), CornerRadius::ZERO, c);
                     tri(true, 2.0);
                 }
                 1 => tri(true, 0.0),
                 2 => tri(false, 0.0),
                 _ => {
                     tri(false, -2.0);
-                    p.rect_filled(Rect::from_min_size(pos2(m.x - 6.0, m.y + 5.0), vec2(12.0, 2.0)), CornerRadius::ZERO, c);
+                    p.rect_filled(Rect::from_min_size(pos2(m.x - 6.0 * k, m.y + 5.0 * k), vec2(12.0 * k, 2.0 * k)), CornerRadius::ZERO, c);
                 }
             }
             // At the top (or the bottom) already, its buttons do nothing.
@@ -557,20 +580,21 @@ impl App {
                     _ => {}
                 }
             }
-            bx += 31.0;
+            bx += 21.2;
         }
+        bx += 8.0 - 4.2;
 
         // CLEAR and SAVE: flat gray buttons; they take a click only when they have something to do.
         let can_clear = !mine.is_empty();
-        for (label, bw, can) in [("CLEAR", 50.0, can_clear), ("SAVE", 42.0, can_save)] {
-            let b = Rect::from_min_size(pos2(bx + 3.0, f.min.y + 10.0), vec2(bw, 26.0));
+        for (label, bw, can) in [("CLEAR", 32.0, can_clear), ("SAVE", 27.0, can_save)] {
+            let b = Rect::from_min_size(pos2(bx, by), vec2(bw, 15.0));
             let resp = ui.interact(b, Id::new(("sp_dock_button", label)), if can { Sense::click() } else { Sense::hover() });
             if can {
                 hand(&resp);
             }
             p.rect_filled(b, CornerRadius::same(2), if can && resp.hovered() { sp::TOGGLE_ON } else { sp::DOCK_BUTTON });
-            let label_w = super::text_width(&p, label, regular(11.5));
-            text(&p, b.center().x - label_w / 2.0, b.min.y + 17.5, label, regular(11.5), sp::DOCK_BUTTON_TEXT, bw);
+            let label_w = super::text_width(&p, label, regular(8.8));
+            text(&p, b.center().x - label_w / 2.0, b.min.y + 10.9, label, regular(8.8), sp::DOCK_BUTTON_TEXT, bw);
             if can && resp.clicked() {
                 match label {
                     "CLEAR" => {
@@ -580,22 +604,22 @@ impl App {
                     _ => self.queue_save(),
                 }
             }
-            bx += bw + 5.0;
+            bx += bw + 4.4;
         }
 
         // Filter: an empty field with its magnifier, as in the mockups (no hint text).
-        let field = Rect::from_min_max(pos2(bx + 5.0, f.min.y + 8.0), pos2(f.max.x - 9.0, f.max.y - 8.0));
+        let field = Rect::from_min_size(pos2(f.max.x - 6.4 - 76.0, f.min.y + 5.6), vec2(76.0, 20.0));
         p.rect_filled(field, CornerRadius::same(2), sp::DOCK_FIELD);
-        let inner = Rect::from_min_max(pos2(field.min.x + 8.0, field.min.y + 2.0), pos2(field.max.x - 26.0, field.max.y - 2.0));
+        let inner = Rect::from_min_max(pos2(field.min.x + 6.0, field.min.y + 1.0), pos2(field.max.x - 18.0, field.max.y - 1.0));
         let edit = egui::TextEdit::singleline(&mut self.sp.dock.filter)
             .id(Id::new("sp_dock_filter"))
             .frame(egui::Frame::NONE)
-            .font(regular(12.0))
+            .font(regular(FS_SMALL))
             .text_color(sp::TEXT)
             .vertical_align(egui::Align::Center)
             .desired_width(inner.width());
         ui.put(inner, edit);
-        icons::paint(&p, Icon::Search, pos2(f.max.x - 22.0, field.center().y), 0.8, sp::DOCK_BUTTON_TEXT);
+        icons::paint(&p, Icon::Search, pos2(field.max.x - 10.0, field.center().y), 0.55, sp::DOCK_BUTTON_TEXT);
     }
 }
 
@@ -613,10 +637,10 @@ fn group(rows: &[Track], shown: &[usize]) -> Vec<Line> {
         if end - k == 1 {
             out.push(Line::Single(shown[k]));
         } else {
-            out.push(Line::Gap(4.0));
+            out.push(Line::Gap(3.0));
             out.push(Line::Album(shown[k]));
             out.extend(shown[k..end].iter().map(|&i| Line::Song(i)));
-            out.push(Line::Gap(6.0));
+            out.push(Line::Gap(3.0));
         }
         k = end;
     }

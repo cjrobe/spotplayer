@@ -21,7 +21,12 @@ use super::super::player_bar::PlaybackErrorKind;
 use super::super::theme::sp;
 use super::super::App;
 use super::icons::{self, Icon};
-use super::{hand, regular, semibold, text, text_end, text_width};
+use super::{base, hand, regular, semibold, text, text_end, text_width, FS_ROW, FS_SMALL};
+
+/// Notices at 0.7 of before (18e): the gap to the page's edge, a line's pitch, the text inset.
+const EDGE: f32 = 12.0;
+const LINE: f32 = 12.0;
+const INSET: f32 = 11.0;
 use crate::i18n::t;
 
 /// How long a status notice stays (Nanofy's 8 s). A reconnection keeps its own line up while it
@@ -143,23 +148,23 @@ fn spinner(p: &Painter, c: Pos2, s: f32) {
     p.add(Shape::line(arc, Stroke::new(1.8 * s, sp::TEXT_SECONDARY)));
 }
 
-/// A flat gray button (the mockups' `button`): label centered, 28 high. Returns its response.
+/// A flat gray button (the mockups' `button`): label centered, 22 high. Returns its response.
 fn button(ui: &mut Ui, p: &Painter, at: Pos2, label: &str, w: Option<f32>, salt: &str) -> (egui::Response, f32) {
-    let w = w.unwrap_or_else(|| (text_width(p, label, regular(12.5)) + 30.0).round());
-    let b = Rect::from_min_size(at, vec2(w, 28.0));
+    let w = w.unwrap_or_else(|| (text_width(p, label, regular(FS_SMALL)) + 20.0).round());
+    let b = Rect::from_min_size(at, vec2(w, 22.0));
     let resp = ui.interact(b, Id::new(("sp_notice_button", salt, label)), Sense::click());
     hand(&resp);
     p.rect_filled(b, CornerRadius::same(2), if resp.hovered() { sp::TOGGLE_ON } else { sp::CHIP });
-    let lw = text_width(p, label, regular(12.5));
-    text(p, b.center().x - lw / 2.0, b.min.y + 18.5, label, regular(12.5), sp::TEXT, w);
+    let lw = text_width(p, label, regular(FS_SMALL));
+    text(p, b.center().x - lw / 2.0, base(b.min.y, 22.0, FS_SMALL), label, regular(FS_SMALL), sp::TEXT, w);
     (resp, w)
 }
 
 /// × at the top right of a notice.
 fn close(ui: &mut Ui, p: &Painter, c: Pos2, salt: &str) -> bool {
-    let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), Id::new(("sp_notice_close", salt)), Sense::click());
+    let resp = ui.interact(Rect::from_center_size(c, vec2(16.0, 16.0)), Id::new(("sp_notice_close", salt)), Sense::click());
     hand(&resp);
-    icons::paint(p, Icon::Close, c, 0.67, if resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY });
+    icons::paint(p, Icon::Close, c, 0.47, if resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY });
     resp.clicked()
 }
 
@@ -191,18 +196,19 @@ impl App {
         let waiting = !err && msg.trim_end().ends_with('…');
         let icon = waiting || err;
         let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("sp_status_notice")));
-        let max = page.width() - 32.0 - if icon { 58.0 } else { 32.0 };
-        let tw = text_width(&p, &msg, regular(13.0)).min(max);
-        let w = tw + if icon { 58.0 } else { 32.0 };
-        let r = Rect::from_min_size(pos2(page.min.x + 16.0, page.max.y - 16.0 - 38.0), vec2(w, 38.0));
+        let pad = if icon { 40.0 } else { 22.0 };
+        let max = page.width() - 2.0 * EDGE - pad;
+        let tw = text_width(&p, &msg, regular(FS_ROW)).min(max);
+        let (w, h) = (tw + pad, 27.0);
+        let r = Rect::from_min_size(pos2(page.min.x + EDGE, page.max.y - EDGE - h), vec2(w, h));
         popup_box(&p, r);
-        let tx = if icon { r.min.x + 38.0 } else { r.min.x + 16.0 };
+        let tx = if icon { r.min.x + 27.0 } else { r.min.x + INSET };
         if waiting {
-            spinner(&p, pos2(r.min.x + 20.0, r.min.y + 19.0), 0.85);
+            spinner(&p, pos2(r.min.x + 14.0, r.center().y), 0.6);
         } else if err {
-            icons::paint(&p, Icon::Warning, pos2(r.min.x + 20.0, r.min.y + 19.0), 0.8, sp::TEXT);
+            icons::paint(&p, Icon::Warning, pos2(r.min.x + 14.0, r.center().y), 0.56, sp::TEXT);
         }
-        text(&p, tx, r.min.y + 23.5, &msg, regular(13.0), sp::TEXT, max);
+        text(&p, tx, base(r.min.y, h, FS_ROW), &msg, regular(FS_ROW), sp::TEXT, max);
     }
 
     /// 35: what happened (the song by name), what's being done (Nanofy's line), Retry and Skip
@@ -214,27 +220,27 @@ impl App {
         let title = error_title(err.kind, song.as_deref());
         let detail = english_quotes(&err.text);
         let actions = err.has_actions();
-        let w = 520.0_f32.min(page.width() - 32.0);
+        let w = 410.0_f32.min(page.width() - 2.0 * EDGE);
         let mut action = None;
-        egui::Area::new(Id::new("sp_playback_error")).order(egui::Order::Foreground).fixed_pos(pos2(page.min.x + 16.0, page.min.y)).show(ctx, |ui| {
+        egui::Area::new(Id::new("sp_playback_error")).order(egui::Order::Foreground).fixed_pos(pos2(page.min.x + EDGE, page.min.y)).show(ctx, |ui| {
             let p = ui.painter().clone();
-            let text_w = w - 42.0 - if actions { 34.0 + 56.0 + 8.0 + 64.0 + 12.0 } else { 40.0 };
-            let lines = wrap(&p, &detail, 12.5, text_w);
-            let h = 64.0 + 17.0 * lines.len().saturating_sub(1) as f32;
-            let r = Rect::from_min_size(pos2(page.min.x + 16.0, page.max.y - 16.0 - h), vec2(w, h));
+            let text_w = w - 29.0 - if actions { 24.0 + 40.0 + 6.0 + 46.0 + 8.0 } else { 28.0 };
+            let lines = wrap(&p, &detail, FS_SMALL, text_w);
+            let h = 46.0 + LINE * lines.len().saturating_sub(1) as f32;
+            let r = Rect::from_min_size(pos2(page.min.x + EDGE, page.max.y - EDGE - h), vec2(w, h));
             ui.allocate_rect(r, Sense::hover());
             popup_box(&p, r);
-            icons::paint(&p, Icon::Warning, pos2(r.min.x + 22.0, r.min.y + 22.0), 0.85, sp::TEXT);
-            text(&p, r.min.x + 42.0, r.min.y + 26.0, &title, regular(13.5), sp::TEXT, text_w);
+            icons::paint(&p, Icon::Warning, pos2(r.min.x + 15.0, r.min.y + 16.0), 0.6, sp::TEXT);
+            text(&p, r.min.x + 29.0, r.min.y + 19.0, &title, regular(FS_ROW), sp::TEXT, text_w);
             for (n, line) in lines.iter().enumerate() {
-                text(&p, r.min.x + 42.0, r.min.y + 45.0 + 17.0 * n as f32, line, regular(12.5), sp::TEXT_SECONDARY, text_w + 4.0);
+                text(&p, r.min.x + 29.0, r.min.y + 33.0 + LINE * n as f32, line, regular(FS_SMALL), sp::TEXT_SECONDARY, text_w + 3.0);
             }
-            if close(ui, &p, pos2(r.max.x - 18.0, r.min.y + 18.0), "error") {
+            if close(ui, &p, pos2(r.max.x - 13.0, r.min.y + 13.0), "error") {
                 action = Some(0);
             }
             if actions {
-                let (skip, _) = button(ui, &p, pos2(r.max.x - 34.0 - 56.0, r.min.y + 18.0), "Skip", Some(56.0), "error");
-                let (retry, _) = button(ui, &p, pos2(r.max.x - 34.0 - 56.0 - 8.0 - 64.0, r.min.y + 18.0), "Retry", Some(64.0), "error");
+                let (skip, _) = button(ui, &p, pos2(r.max.x - 24.0 - 40.0, r.min.y + 12.0), "Skip", Some(40.0), "error");
+                let (retry, _) = button(ui, &p, pos2(r.max.x - 24.0 - 40.0 - 6.0 - 46.0, r.min.y + 12.0), "Retry", Some(46.0), "error");
                 if retry.clicked() {
                     action = Some(1);
                 }
@@ -263,67 +269,67 @@ impl App {
         let applying = self.update_applying || self.restart_after_exit.is_some();
         let in_jam = self.jam.is_some() || self.update_confirm_jam;
         let view = banner_view(&self.update_stage, &info, &current, crate::update::can_self_install(), in_jam, applying);
-        let w = 340.0;
-        let x = page.max.x - 18.0 - w;
+        let w = 240.0;
+        let x = page.max.x - EDGE - w;
         let mut action: Option<UpdAction> = None;
-        egui::Area::new(Id::new("sp_update_card")).order(egui::Order::Foreground).fixed_pos(pos2(x, page.min.y + 18.0)).show(ctx, |ui| {
+        egui::Area::new(Id::new("sp_update_card")).order(egui::Order::Foreground).fixed_pos(pos2(x, page.min.y + EDGE)).show(ctx, |ui| {
             let p = ui.painter().clone();
             let back = p.add(Shape::Noop);
-            let (x, top) = (x, page.min.y + 18.0);
-            let inner = w - 32.0;
-            text(&p, x + 16.0, top + 27.0, &view.title, semibold(13.5), sp::TEXT, inner - 24.0);
-            if close(ui, &p, pos2(x + w - 20.0, top + 21.0), "update") {
+            let (x, top) = (x, page.min.y + EDGE);
+            let inner = w - 2.0 * INSET;
+            text(&p, x + INSET, top + 19.0, &view.title, semibold(FS_ROW), sp::TEXT, inner - 16.0);
+            if close(ui, &p, pos2(x + w - 14.0, top + 15.0), "update") {
                 action = Some(UpdAction::Later);
             }
-            // `y` is the next line's baseline, 17 apart (36: the text from 48, the buttons' top
-            // where the next line would sit, the footnote 42 under it, 20 under that the edge).
-            let mut y = top + 48.0;
+            // `y` is the next line's baseline, 12 apart (36: the text from 34, the buttons' top
+            // where the next line would sit, the footnote 36 under it, 10 under that the edge).
+            let mut y = top + 34.0;
             let lines = |p: &Painter, s: &str, size: f32, color: egui::Color32, y: &mut f32| {
                 for line in wrap(p, s, size, inner) {
-                    text(p, x + 16.0, *y, &line, regular(size), color, inner + 4.0);
-                    *y += 17.0;
+                    text(p, x + INSET, *y, &line, regular(size), color, inner + 3.0);
+                    *y += LINE;
                 }
             };
             if let Some(sub) = &view.sub {
-                lines(&p, sub, 12.5, sp::TEXT_SECONDARY, &mut y);
+                lines(&p, sub, FS_SMALL, sp::TEXT_SECONDARY, &mut y);
             }
             if view.notes {
                 for l in info.preview_lines(3) {
-                    lines(&p, &l, 12.5, sp::TEXT, &mut y);
+                    lines(&p, &l, FS_SMALL, sp::TEXT, &mut y);
                 }
             }
             if let Some((frac, label)) = &view.progress {
-                let bar = Rect::from_min_size(pos2(x + 16.0, y - 8.0), vec2(inner, 3.0));
+                let bar = Rect::from_min_size(pos2(x + INSET, y - 6.0), vec2(inner, 2.0));
                 p.rect_filled(bar, CornerRadius::same(1), sp::SEEK_TRACK);
                 if let Some(f) = frac {
-                    p.rect_filled(Rect::from_min_size(bar.min, vec2(inner * f.clamp(0.0, 1.0), 3.0)), CornerRadius::same(1), sp::SLIDER_FILL);
+                    p.rect_filled(Rect::from_min_size(bar.min, vec2(inner * f.clamp(0.0, 1.0), 2.0)), CornerRadius::same(1), sp::SLIDER_FILL);
                 }
-                y += 14.0;
-                lines(&p, label, 12.5, sp::TEXT_SECONDARY, &mut y);
+                y += 10.0;
+                lines(&p, label, FS_SMALL, sp::TEXT_SECONDARY, &mut y);
             }
             if let Some(label) = &view.spinner {
-                spinner(&p, pos2(x + 24.0, y - 4.5), 0.85);
-                text(&p, x + 40.0, y, label, regular(12.5), sp::TEXT_SECONDARY, inner - 24.0);
-                y += 17.0;
+                spinner(&p, pos2(x + 17.0, y - 3.5), 0.6);
+                text(&p, x + 28.0, y, label, regular(FS_SMALL), sp::TEXT_SECONDARY, inner - 17.0);
+                y += LINE;
             }
             if let Some((msg, _)) = &view.message {
-                lines(&p, msg, 12.5, sp::TEXT, &mut y);
+                lines(&p, msg, FS_SMALL, sp::TEXT, &mut y);
             }
             if let Some(d) = &view.detail {
-                lines(&p, d, 11.5, sp::TEXT_TERTIARY, &mut y);
+                lines(&p, d, 9.0, sp::TEXT_TERTIARY, &mut y);
             }
             // Where the card ends: under the last thing drawn.
-            let mut end = y - 17.0 + 20.0;
+            let mut end = y - LINE + 14.0;
             // Buttons: the flat gray pair, a text link at the right.
             if view.primary.is_some() || view.secondary.is_some() || view.link.is_some() || view.skip {
                 let by = y;
-                let mut bx = x + 16.0;
+                let mut bx = x + INSET;
                 for (label, a) in [view.primary, view.secondary].into_iter().flatten() {
                     let (resp, bw) = button(ui, &p, pos2(bx, by), label, None, "update");
                     if resp.clicked() {
                         action = Some(a);
                     }
-                    bx += bw + 8.0;
+                    bx += bw + 6.0;
                 }
                 let link = match (view.link, view.skip) {
                     (Some((label, a)), _) => Some((label.to_string(), a)),
@@ -332,21 +338,21 @@ impl App {
                     (None, false) => Some(("What's new".to_string(), UpdAction::Notes)),
                 };
                 if let Some((label, a)) = link {
-                    let lw = text_width(&p, &label, regular(12.5));
-                    let r = Rect::from_min_max(pos2(x + w - 16.0 - lw, by + 4.0), pos2(x + w - 16.0, by + 24.0));
+                    let lw = text_width(&p, &label, regular(FS_SMALL));
+                    let r = Rect::from_min_max(pos2(x + w - INSET - lw, by + 3.0), pos2(x + w - INSET, by + 19.0));
                     let resp = ui.interact(r, Id::new(("sp_update_link", label.as_str())), Sense::click());
                     hand(&resp);
-                    text_end(&p, x + w - 16.0, by + 18.5, &label, regular(12.5), if resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY });
+                    text_end(&p, x + w - INSET, base(by, 22.0, FS_SMALL), &label, regular(FS_SMALL), if resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY });
                     if resp.clicked() {
                         action = Some(a);
                     }
                 }
-                y = by + 42.0;
-                end = by + 28.0 + 14.0;
+                y = by + 36.0;
+                end = by + 22.0 + 10.0;
             }
             if let Some(note) = view.footnote {
-                text(&p, x + 16.0, y, note, regular(11.5), sp::TEXT_TERTIARY, inner + 4.0);
-                end = y + 20.0;
+                text(&p, x + INSET, y, note, regular(9.0), sp::TEXT_TERTIARY, inner + 3.0);
+                end = y + 10.0;
             }
             let r = Rect::from_min_max(pos2(x, top), pos2(x + w, end));
             ui.allocate_rect(r, Sense::hover());
@@ -370,26 +376,26 @@ impl App {
             self.update_failed_banner = false;
             return;
         };
-        let w = 340.0;
-        let x = page.max.x - 18.0 - w;
-        let top = page.min.y + 18.0;
+        let w = 240.0;
+        let x = page.max.x - EDGE - w;
+        let top = page.min.y + EDGE;
         let mut action = None;
         egui::Area::new(Id::new("sp_update_failed")).order(egui::Order::Foreground).fixed_pos(pos2(x, top)).show(ctx, |ui| {
             let p = ui.painter().clone();
-            let lines = wrap(&p, &msg, 12.5, w - 32.0);
-            let h = 48.0 + 17.0 * lines.len() as f32 + 46.0;
+            let lines = wrap(&p, &msg, FS_SMALL, w - 2.0 * INSET);
+            let h = 34.0 + LINE * lines.len() as f32 + 32.0;
             let r = Rect::from_min_size(pos2(x, top), vec2(w, h));
             ui.allocate_rect(r, Sense::hover());
             popup_box(&p, r);
-            icons::paint(&p, Icon::Warning, pos2(x + 24.0, top + 22.0), 0.8, sp::TEXT);
-            text(&p, x + 40.0, top + 27.0, t("No se pudo actualizar"), semibold(13.5), sp::TEXT, w - 80.0);
-            if close(ui, &p, pos2(x + w - 20.0, top + 21.0), "update_failed") {
+            icons::paint(&p, Icon::Warning, pos2(x + 17.0, top + 15.0), 0.56, sp::TEXT);
+            text(&p, x + 28.0, top + 19.0, t("No se pudo actualizar"), semibold(FS_ROW), sp::TEXT, w - 56.0);
+            if close(ui, &p, pos2(x + w - 14.0, top + 15.0), "update_failed") {
                 action = Some(0);
             }
             for (n, line) in lines.iter().enumerate() {
-                text(&p, x + 16.0, top + 48.0 + 17.0 * n as f32, line, regular(12.5), sp::TEXT_SECONDARY, w - 28.0);
+                text(&p, x + INSET, top + 34.0 + LINE * n as f32, line, regular(FS_SMALL), sp::TEXT_SECONDARY, w - 20.0);
             }
-            let (retry, _) = button(ui, &p, pos2(x + 16.0, r.max.y - 42.0), t("Reintentar"), None, "update_failed");
+            let (retry, _) = button(ui, &p, pos2(x + INSET, r.max.y - 30.0), t("Reintentar"), None, "update_failed");
             if retry.clicked() && !self.update_busy {
                 action = Some(1);
             }
@@ -417,24 +423,25 @@ impl App {
         let msg = tr!("Nanofy se actualizó a la {}", version);
         let mut action = None;
         let p0 = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, Id::new("sp_updated_toast_measure")));
-        let w = text_width(&p0, &msg, regular(13.5)) + 16.0 + 24.0 + text_width(&p0, "What's new", regular(12.5)) + 16.0 + 30.0;
-        let x = page.max.x - 18.0 - w;
-        let top = page.min.y + 18.0;
+        let w = text_width(&p0, &msg, regular(FS_ROW)) + INSET + 17.0 + text_width(&p0, "What's new", regular(FS_SMALL)) + INSET + 21.0;
+        let x = page.max.x - EDGE - w;
+        let top = page.min.y + EDGE;
         let resp = egui::Area::new(Id::new("sp_updated_toast")).order(egui::Order::Foreground).fixed_pos(pos2(x, top)).show(ctx, |ui| {
             let p = ui.painter().clone();
-            let r = Rect::from_min_size(pos2(x, top), vec2(w, 44.0));
+            let h = 31.0;
+            let r = Rect::from_min_size(pos2(x, top), vec2(w, h));
             ui.allocate_rect(r, Sense::hover());
             popup_box(&p, r);
-            text(&p, x + 16.0, top + 27.0, &msg, regular(13.5), sp::TEXT, w);
-            let lw = text_width(&p, "What's new", regular(12.5));
-            let lr = Rect::from_min_size(pos2(x + w - 40.0 - lw, top + 12.0), vec2(lw, 20.0));
+            text(&p, x + INSET, base(top, h, FS_ROW), &msg, regular(FS_ROW), sp::TEXT, w);
+            let lw = text_width(&p, "What's new", regular(FS_SMALL));
+            let lr = Rect::from_min_size(pos2(x + w - 28.0 - lw, top + 8.0), vec2(lw, 15.0));
             let link = ui.interact(lr, Id::new("sp_updated_toast_notes"), Sense::click());
             hand(&link);
-            text(&p, lr.min.x, top + 26.5, "What's new", regular(12.5), if link.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, lw + 4.0);
+            text(&p, lr.min.x, base(top, h, FS_SMALL), "What's new", regular(FS_SMALL), if link.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, lw + 3.0);
             if link.clicked() {
                 action = Some(1);
             }
-            if close(ui, &p, pos2(x + w - 18.0, top + 22.0), "updated") {
+            if close(ui, &p, pos2(x + w - 13.0, top + h / 2.0), "updated") {
                 action = Some(2);
             }
         });

@@ -11,20 +11,24 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 
 use super::super::theme::sp;
 use super::super::App;
-use super::{hand, regular, semibold, text, text_width};
+use super::dock::STRIP_H;
+use super::{base, hand, regular, semibold, text, text_width, FS_ROW, FS_SMALL};
 use crate::model::Lyrics;
 
 /// A line's pitch, the extra gap before a stanza (a blank line), and a wrapped line's next row.
-const LINE: f32 = 30.0;
-const STANZA: f32 = 14.0;
-const WRAP_ROW: f32 = 22.0;
-const SIZE: f32 = 16.0;
+/// (12-point words since 18e, 0.7 of before.)
+const LINE: f32 = 21.0;
+const STANZA: f32 = 10.0;
+const WRAP_ROW: f32 = 15.0;
+const SIZE: f32 = 12.0;
+/// The words' left edge in the dock.
+const INSET: f32 = 14.0;
 /// The first baseline under the strip, and how far down the list the line being sung sits.
-const FIRST: f32 = 30.0;
+const FIRST: f32 = 21.0;
 const ANCHOR: f32 = 0.40;
 /// Lines whose baseline is this close to the list's top or bottom aren't drawn (never half a line).
-const CLIP_TOP: f32 = 22.0;
-const CLIP_BOTTOM: f32 = 10.0;
+const CLIP_TOP: f32 = 16.0;
+const CLIP_BOTTOM: f32 = 7.0;
 
 /// How a line is drawn, from where the song is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,10 +103,10 @@ impl App {
     pub(super) fn sp_lyrics_tab(&mut self, ui: &mut Ui, r: Rect) {
         let p = ui.painter().clone();
         let w = r.width();
-        let strip = Rect::from_min_size(r.min, vec2(w, 30.0));
+        let strip = Rect::from_min_size(r.min, vec2(w, STRIP_H));
         p.rect_filled(strip, CornerRadius::ZERO, sp::DOCK_SOURCE_BAR);
         let list = Rect::from_min_max(pos2(r.min.x, strip.max.y), r.max);
-        let note = |p: &egui::Painter, s: &str| text(p, list.min.x + 20.0, list.min.y + FIRST, s, regular(13.0), sp::TEXT_TERTIARY, w - 40.0);
+        let note = |p: &egui::Painter, s: &str| text(p, list.min.x + INSET, list.min.y + FIRST, s, regular(FS_ROW), sp::TEXT_TERTIARY, w - 2.0 * INSET);
         if !self.signed_in() {
             note(&p, "Log in to see the lyrics.");
             return;
@@ -117,17 +121,17 @@ impl App {
 
         // The song, and Follow song at the right (only for words with timing).
         let label = "Follow song";
-        let fw = (text_width(&p, label, regular(11.5)) + 16.0).round();
-        let fx = strip.max.x - 6.0 - fw;
-        text(&p, strip.min.x + 14.0, strip.min.y + 20.0, &format!("{} · {}", now.name, now.artists_str()), regular(12.0), sp::TEXT_SECONDARY, if synced { fx - strip.min.x - 18.0 } else { w - 28.0 });
+        let fw = (text_width(&p, label, regular(9.0)) + 12.0).round();
+        let fx = strip.max.x - 4.0 - fw;
+        text(&p, strip.min.x + 10.0, base(strip.min.y, STRIP_H, FS_SMALL), &format!("{} · {}", now.name, now.artists_str()), regular(FS_SMALL), sp::TEXT_SECONDARY, if synced { fx - strip.min.x - 14.0 } else { w - 20.0 });
         let follow = self.settings.lyrics_sync && synced;
         if synced {
-            let b = Rect::from_min_size(pos2(fx, strip.min.y + 4.0), vec2(fw, 22.0));
+            let b = Rect::from_min_size(pos2(fx, strip.min.y + 3.0), vec2(fw, 14.0));
             let resp = ui.interact(b, Id::new("sp_lyrics_follow"), Sense::click());
             hand(&resp);
-            p.rect_filled(b, CornerRadius::same(3), if follow { sp::TOGGLE_ON } else { sp::DOCK_FIELD });
-            let lw = text_width(&p, label, regular(11.5));
-            text(&p, b.center().x - lw / 2.0, strip.min.y + 19.0, label, regular(11.5), if follow || resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, fw);
+            p.rect_filled(b, CornerRadius::same(2), if follow { sp::TOGGLE_ON } else { sp::DOCK_FIELD });
+            let lw = text_width(&p, label, regular(9.0));
+            text(&p, b.center().x - lw / 2.0, base(b.min.y, 14.0, 9.0), label, regular(9.0), if follow || resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, fw);
             if resp.clicked() {
                 self.sp_lyrics_set_follow(!follow);
             }
@@ -146,12 +150,12 @@ impl App {
         // Laid out once per song and width.
         let key = (lyrics.track_id.clone(), list.width().round() as i32);
         if self.sp.lyrics.key != key {
-            self.sp.lyrics.rows = lyrics.lines.iter().map(|l| wrap(&p, l.words.trim(), w - 40.0)).collect();
+            self.sp.lyrics.rows = lyrics.lines.iter().map(|l| wrap(&p, l.words.trim(), w - 2.0 * INSET)).collect();
             self.sp.lyrics.key = key;
         }
         let rows = self.sp.lyrics.rows.clone();
         let (ys, total) = line_tops(&rows.iter().map(Vec::len).collect::<Vec<_>>());
-        let max_off = (total + FIRST + 20.0 - list.height()).max(0.0);
+        let max_off = (total + FIRST + 14.0 - list.height()).max(0.0);
         let current = if synced { lyrics.current_line(self.player.position()) } else { None };
         if self.lyrics_follow_track != lyrics.track_id {
             self.lyrics_follow_track = lyrics.track_id.clone();
@@ -191,11 +195,11 @@ impl App {
                 if b < list.min.y + CLIP_TOP || b > list.max.y - CLIP_BOTTOM {
                     continue;
                 }
-                hit = hit.union(text(&p, list.min.x + 20.0, b, row, font.clone(), color, w - 36.0));
+                hit = hit.union(text(&p, list.min.x + INSET, b, row, font.clone(), color, w - INSET - 10.0));
             }
             // A click on a line plays from it.
             if synced && hit.is_positive() {
-                let resp = ui.interact(hit.expand2(vec2(4.0, 4.0)), Id::new(("sp_lyrics_line", i)), Sense::click());
+                let resp = ui.interact(hit.expand2(vec2(3.0, 3.0)), Id::new(("sp_lyrics_line", i)), Sense::click());
                 hand(&resp);
                 if resp.clicked() {
                     seek = Some(lyrics.lines[i].start_ms);
@@ -247,22 +251,22 @@ mod tests {
         assert!((0..4).all(|i| tone(i, None) == Tone::Coming));
     }
 
-    /// 23's numbers: lines 30 apart, 14 more before a stanza; the tenth line (index 11 here, after
-    /// two stanza breaks) at 298, which Follow song puts at the anchor.
+    /// 23's numbers: lines 21 apart, 10 more before a stanza; the tenth line (index 11 here, after
+    /// two stanza breaks) at 209, which Follow song puts at the anchor.
     #[test]
     fn follow_keeps_the_line_at_the_anchor() {
         // Four lines, a break, four lines, a break, then the line being sung.
         let rows = [1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1];
         let (ys, total) = line_tops(&rows);
-        assert_eq!(ys[11], 298.0);
-        assert_eq!(total, 328.0);
-        let anchor = 292.0;
-        assert_eq!(follow_offset(&ys, Some(11), anchor, 1_000.0), 36.0);
+        assert_eq!(ys[11], 209.0);
+        assert_eq!(total, 230.0);
+        let anchor = 204.0;
+        assert_eq!(follow_offset(&ys, Some(11), anchor, 1_000.0), 26.0);
         // Near the top it stays put; it never scrolls past the words.
         assert_eq!(follow_offset(&ys, Some(1), anchor, 1_000.0), 0.0);
         assert_eq!(follow_offset(&ys, Some(11), anchor, 20.0), 20.0);
         assert_eq!(follow_offset(&ys, None, anchor, 1_000.0), 0.0);
         // A wrapped line takes a short second row.
-        assert_eq!(line_tops(&[2, 1]).0, vec![0.0, 52.0]);
+        assert_eq!(line_tops(&[2, 1]).0, vec![0.0, 36.0]);
     }
 }

@@ -18,7 +18,11 @@ use super::icons::{self, Icon};
 use super::{clock, hand, regular, text, text_width};
 use crate::config::{vol_pct_to_raw, vol_raw_to_pct};
 
-const CELL: f32 = 54.0;
+/// Transport cells on TopPlayer's pitch (84-unit cells and 2-unit dividers × 0.4, 18e).
+const CELL: f32 = 34.4;
+const CELL_DIV: f32 = 0.8;
+/// The right-hand toggles' pitch (66 units).
+const TOGGLE_PITCH: f32 = 26.4;
 /// A seek whose landing never gets reported (nothing loaded, a dropped event) stops holding up
 /// the next one after this long.
 const SEEK_LOST: Duration = Duration::from_millis(300);
@@ -49,9 +53,13 @@ impl App {
         let dur = self.player.now.as_ref().map(|n| n.duration_ms).unwrap_or(0);
 
         // Progress.
-        let x0 = r.min.x + 18.0;
-        let x1 = r.max.x - 192.0;
-        let hit = Rect::from_min_max(pos2(x0 - 6.0, y), pos2(x1 + 6.0, r.max.y));
+        // TopPlayer's seek row (18e): a 1.2 track with a 1.6 fill and a 6.4 thumb, the mute cell (16)
+        // and the volume cell (60) at the right end, 9.2 short of the dock.
+        let cy = r.center().y;
+        let vol_x = r.max.x - 9.2 - 60.0;
+        let x0 = r.min.x + 7.2;
+        let x1 = vol_x - 16.0 - 4.8;
+        let hit = Rect::from_min_max(pos2(x0 - 4.0, y), pos2(x1 + 4.0, r.max.y));
         let resp = ui.interact(hit, Id::new("sp_seek"), if dur > 0 { Sense::click_and_drag() } else { Sense::hover() });
         hand(&resp);
         if dur > 0 && (resp.is_pointer_button_down_on() || resp.dragged()) {
@@ -80,22 +88,22 @@ impl App {
         let pos = self.seek_drag.unwrap_or_else(|| self.player.position());
         let f = if dur > 0 { (pos as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
         let knob_x = x0 + (x1 - x0) * f;
-        p.rect_filled(Rect::from_min_max(pos2(x0, y + 13.0), pos2(x1, y + 15.0)), CornerRadius::ZERO, sp::SEEK_TRACK);
-        p.rect_filled(Rect::from_min_max(pos2(x0, y + 12.5), pos2(knob_x, y + 15.5)), CornerRadius::ZERO, sp::accent_playing());
+        p.rect_filled(Rect::from_min_max(pos2(x0, cy - 0.6), pos2(x1, cy + 0.6)), CornerRadius::ZERO, sp::SEEK_TRACK);
+        p.rect_filled(Rect::from_min_max(pos2(x0, cy - 0.8), pos2(knob_x, cy + 0.8)), CornerRadius::ZERO, sp::accent_playing());
         if dur > 0 {
-            p.circle_filled(pos2(knob_x, y + 14.0), 5.5, sp::SEEK_KNOB);
+            p.circle_filled(pos2(knob_x, cy), 3.2, sp::SEEK_KNOB);
         }
 
         // Volume: speaker (mute), then the slider; the wheel works over either.
-        let vx = r.max.x - 158.0;
-        let vw = 140.0;
-        let icon_c = pos2(vx - 16.0, y + 14.0);
-        let mute = ui.interact(Rect::from_center_size(icon_c, vec2(22.0, 22.0)), Id::new("sp_mute"), Sense::click());
+        let vx = vol_x + 2.4;
+        let vw = 54.4;
+        let icon_c = pos2(vol_x - 8.0, cy);
+        let mute = ui.interact(Rect::from_center_size(icon_c, vec2(16.0, r.height())), Id::new("sp_mute"), Sense::click());
         hand(&mute);
         if mute.clicked() {
             self.toggle_mute();
         }
-        let vhit = Rect::from_min_max(pos2(vx - 6.0, y), pos2(vx + vw + 6.0, r.max.y));
+        let vhit = Rect::from_min_max(pos2(vol_x, y), pos2(vol_x + 60.0, r.max.y));
         let vresp = ui.interact(vhit, Id::new("sp_volume"), Sense::click_and_drag());
         hand(&vresp);
         if vresp.is_pointer_button_down_on() || vresp.dragged() {
@@ -115,10 +123,10 @@ impl App {
         }
         let vol = self.volume_drag.unwrap_or(self.player.volume);
         let vf = (vol_raw_to_pct(vol) / 100.0).clamp(0.0, 1.0);
-        icons::paint(&p, Icon::Volume, icon_c, 0.9, if mute.hovered() { sp::ICON } else { sp::ICON_DIM });
-        p.rect_filled(Rect::from_min_max(pos2(vx, y + 13.0), pos2(vx + vw, y + 15.0)), CornerRadius::ZERO, sp::SEEK_TRACK);
-        p.rect_filled(Rect::from_min_max(pos2(vx, y + 12.5), pos2(vx + vw * vf, y + 15.5)), CornerRadius::ZERO, sp::accent_playing());
-        p.circle_filled(pos2(vx + vw * vf, y + 14.0), 5.5, sp::SEEK_KNOB);
+        icons::paint(&p, Icon::Volume, icon_c, 0.55, if mute.hovered() { sp::ICON } else { sp::ICON_DIM });
+        p.rect_filled(Rect::from_min_max(pos2(vx, cy - 0.6), pos2(vx + vw, cy + 0.6)), CornerRadius::ZERO, sp::SEEK_TRACK);
+        p.rect_filled(Rect::from_min_max(pos2(vx, cy - 0.8), pos2(vx + vw * vf, cy + 0.8)), CornerRadius::ZERO, sp::accent_playing());
+        p.circle_filled(pos2(vx + vw * vf, cy), 3.2, sp::SEEK_KNOB);
     }
 
     pub(in crate::app) fn sp_control_bar(&mut self, ui: &mut Ui) {
@@ -136,10 +144,14 @@ impl App {
                 p.rect_filled(cell, CornerRadius::ZERO, sp::SURFACE_CELL);
             }
             hand(&resp);
-            if i > 0 {
-                p.rect_filled(Rect::from_min_size(pos2(cell.min.x, r.min.y), vec2(1.5, r.height())), CornerRadius::ZERO, sp::DIVIDER);
-            }
-            icons::paint(&p, icon, cell.center(), 1.0, sp::TEXT);
+            p.rect_filled(Rect::from_min_size(pos2(cell.max.x - CELL_DIV, r.min.y), vec2(CELL_DIV, r.height())), CornerRadius::ZERO, sp::DIVIDER);
+            // Play about 7.8 by 9.6, stop 7.6, previous and next 8 (TopPlayer's glyphs).
+            let s = match icon {
+                Icon::Stop => 0.585,
+                Icon::Prev | Icon::Next => 0.57,
+                _ => 0.6,
+            };
+            icons::paint(&p, icon, cell.center(), s, sp::TEXT);
             if resp.clicked() {
                 match i {
                     0 => self.play_pause(),
@@ -155,14 +167,13 @@ impl App {
                 }
             }
         }
-        p.rect_filled(Rect::from_min_size(pos2(r.min.x + CELL * 4.0, r.min.y), vec2(1.5, r.height())), CornerRadius::ZERO, sp::DIVIDER);
 
         // What's playing: cover, title, artist · album (the cover and title open the album).
-        let mut x = r.min.x + CELL * 4.0 + 16.0;
+        let mut x = r.min.x + CELL * 4.0 + 8.0;
         if let Some(now) = self.player.now.clone() {
-            let cover = Rect::from_min_size(pos2(x, cy - 18.0), vec2(36.0, 36.0));
+            let cover = Rect::from_min_size(pos2(x, cy - 13.0), vec2(26.0, 26.0));
             self.cover_in(ui, now.cover_url.as_deref(), cover, 0);
-            let info = Rect::from_min_max(cover.min, pos2(x + 260.0, cover.max.y));
+            let info = Rect::from_min_max(cover.min, pos2(x + 200.0, cover.max.y));
             let open = ui.interact(info, Id::new("sp_now_open"), Sense::click());
             hand(&open);
             if open.clicked() {
@@ -170,24 +181,24 @@ impl App {
                     self.actions.push(Action::Go(super::super::Page::Album(id)));
                 }
             }
-            text(&p, x + 48.0, cy - 2.0, &now.name, regular(13.5), sp::TEXT, 200.0);
-            text(&p, x + 48.0, cy + 15.0, &format!("{} · {}", now.artists_str(), now.album), regular(12.0), sp::TEXT_SECONDARY, 220.0);
-            x += 290.0;
+            text(&p, x + 33.0, cy - 2.5, &now.name, regular(10.0), sp::TEXT, 150.0);
+            text(&p, x + 33.0, cy + 9.5, &format!("{} · {}", now.artists_str(), now.album), regular(10.0), sp::TEXT_SECONDARY, 185.0);
+            x += 222.0;
 
             // Time, then the format chips.
             let pos = self.seek_drag.unwrap_or_else(|| self.player.position());
-            let now_t = text(&p, x, cy + 5.0, &clock(pos), regular(14.0), sp::TIME, 80.0);
-            let total = text(&p, now_t.max.x + 6.0, cy + 5.0, &format!("/  {}", clock(now.duration_ms)), regular(14.0), sp::TIME_TOTAL, 80.0);
-            let mut cx = total.max.x + 22.0;
+            let now_t = text(&p, x, cy + 3.5, &clock(pos), regular(10.0), sp::TIME, 60.0);
+            let total = text(&p, now_t.max.x + 4.5, cy + 3.5, &format!("/  {}", clock(now.duration_ms)), regular(10.0), sp::TIME_TOTAL, 60.0);
+            let mut cx = total.max.x + 15.0;
             if let Some(a) = self.player.audio.as_ref().filter(|a| a.uri == now.uri) {
                 let codec = if a.codec.to_ascii_lowercase().contains("vorbis") { "OGG".to_string() } else { a.codec.to_uppercase() };
                 let chips = [Some(codec), a.kbps.map(|k| format!("{k}k"))];
                 for label in chips.into_iter().flatten() {
-                    let w = text_width(&p, &label, regular(12.0)) + 14.0;
-                    let chip = Rect::from_min_size(pos2(cx, cy - 11.0), vec2(w, 22.0));
+                    let w = text_width(&p, &label, regular(9.2)) + 8.0;
+                    let chip = Rect::from_min_size(pos2(cx, cy - 6.8), vec2(w, 13.6));
                     p.rect_filled(chip, CornerRadius::same(2), sp::CHIP);
-                    text(&p, chip.min.x + 7.0, cy + 4.5, &label, regular(12.0), sp::CHIP_TEXT, w);
-                    cx += w + 6.0;
+                    text(&p, chip.min.x + 4.0, cy + 3.2, &label, regular(9.2), sp::CHIP_TEXT, w);
+                    cx += w + 4.8;
                 }
             }
         }
@@ -197,20 +208,22 @@ impl App {
         let rx = r.max.x;
         let liked = self.player.liked == Some(true);
         let repeat_on = self.player.repeat != Repeat::Off;
+        // On TopPlayer's 26.4 pitch, 4 in from the edge; glyphs about 12 points.
+        let at = |n: f32| rx - 4.0 - TOGGLE_PITCH * (n + 0.5);
         let buttons = [
-            (rx - 116.0, if liked { Icon::Heart } else { Icon::HeartOutline }, liked),
-            (rx - 74.0, Icon::Shuffle, self.player.shuffle),
-            (rx - 32.0, Icon::Repeat, repeat_on),
+            (at(2.0), if liked { Icon::Heart } else { Icon::HeartOutline }, liked, 0.85),
+            (at(1.0), Icon::Shuffle, self.player.shuffle, 0.55),
+            (at(0.0), Icon::Repeat, repeat_on, 0.65),
         ];
-        for (bx, icon, on) in buttons {
+        for (bx, icon, on, scale) in buttons {
             let c = pos2(bx, cy);
-            let resp = ui.interact(Rect::from_center_size(c, vec2(32.0, 32.0)), Id::new(("sp_toggle", icon_id(icon))), Sense::click());
+            let resp = ui.interact(Rect::from_center_size(c, vec2(TOGGLE_PITCH, TOGGLE_PITCH)), Id::new(("sp_toggle", icon_id(icon))), Sense::click());
             hand(&resp);
             let lit = if icon == Icon::Heart { sp::accent_liked() } else { sp::accent_playing() };
             let color = if on { lit } else if resp.hovered() { sp::TEXT } else { sp::ICON };
-            icons::paint(&p, icon, c, 1.0, color);
+            icons::paint(&p, icon, c, scale, color);
             if self.player.repeat == Repeat::Track && icon == Icon::Repeat {
-                text(&p, bx + 9.0, cy - 5.0, "1", regular(9.0), sp::accent_playing(), 10.0);
+                text(&p, bx + 6.0, cy - 3.5, "1", regular(7.0), sp::accent_playing(), 8.0);
             }
             if resp.clicked() {
                 match icon {

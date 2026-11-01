@@ -25,29 +25,31 @@ use egui::{pos2, vec2, CornerRadius, Id, Pos2, Rect, Sense, Ui};
 
 use super::super::theme::sp;
 use super::super::{Action, App, Page, PlayTarget, LIKED};
-use super::albums::{band_height, BandFacts, BandOwner, BandStyle};
+use super::albums::{band_height, BandFacts, BandOwner, BandStyle, ROW as TRACK_ROW};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, semibold, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick};
+use super::{base, clock, flat_face, hand, menu, regular, semibold, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick, FS_HEAD, FS_PAGE, FS_ROW, FS_SMALL, PAD};
 use crate::api::Req;
 use crate::model::{Album, AlbumRef, ReleaseGroups, Track};
 
-const INDEX_W: f32 = 236.0;
+/// The Artists index, as wide as the sidebar (18e).
+const INDEX_W: f32 = 170.0;
 /// From the index's top to its list: title, filter, then the sort and Followed (39).
-const INDEX_TOP: f32 = 114.0;
-const INDEX_ROW: f32 = 40.0;
+const INDEX_TOP: f32 = 84.0;
+const INDEX_ROW: f32 = 30.0;
 /// The artist's own header, at the top of the page (it scrolls away).
-const HEADER: f32 = 92.0;
+const HEADER: f32 = 62.0;
 /// The bar that keeps the artist named once the header has scrolled away.
-const STICKY: f32 = 52.0;
-/// Liked songs shown before Show all.
+const STICKY: f32 = 36.0;
+/// Liked songs shown before Show all: the playlist's rows (24, a 20 cover).
 const LIKED_FIRST: usize = 5;
-const LIKED_COVER: f32 = 40.0;
-const LIKED_ROW: f32 = 32.0;
-const LIKED_PAD: f32 = 6.0;
-const BAND_COVER: f32 = 120.0;
-const RELEASE_ROW: f32 = 72.0;
-const RELEASE_COVER: f32 = 56.0;
-const TRACK_ROW: f32 = 28.0;
+const LIKED_COVER: f32 = 20.0;
+const LIKED_ROW: f32 = 24.0;
+const LIKED_PAD: f32 = 0.0;
+const BAND_COVER: f32 = 88.0;
+const RELEASE_ROW: f32 = 40.0;
+const RELEASE_COVER: f32 = 32.0;
+/// Other releases' heading and type pills, down to the line over the rows.
+const RELEASES_HEAD: f32 = 50.0;
 /// Releases per metadata request.
 const BATCH: usize = 20;
 /// Artist pictures per request, for the index.
@@ -345,6 +347,13 @@ fn sort_name(name: &str) -> String {
     n.strip_prefix("the ").map(str::to_string).unwrap_or(n)
 }
 
+/// A release row whose facts haven't come yet: a gray cover, two gray lines, the line under it.
+fn release_placeholder(p: &egui::Painter, cov_x: f32, tx: f32, y: f32, k: usize) {
+    p.rect_filled(Rect::from_min_size(pos2(cov_x, y + (RELEASE_ROW - RELEASE_COVER) / 2.0), vec2(RELEASE_COVER, RELEASE_COVER)), CornerRadius::ZERO, sp::FIELD);
+    p.rect_filled(Rect::from_min_size(pos2(tx, y + 11.0), vec2(84.0 + (k * 37 % 63) as f32, 7.0)), CornerRadius::same(2), sp::FIELD);
+    p.rect_filled(Rect::from_min_size(pos2(tx, y + 25.0), vec2(63.0, 6.0)), CornerRadius::same(2), sp::FIELD);
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -410,7 +419,7 @@ impl App {
             Some(id) => self.sp_artist_page(ui, page, &id),
             None => {
                 let msg = if self.artists_loaded || !self.saved_albums.is_empty() { "Artists you follow and the artists of your saved albums show up here." } else { "" };
-                text(ui.painter(), page.min.x + 24.0, page.min.y + 40.0, msg, regular(13.0), sp::TEXT_TERTIARY, page.width() - 48.0);
+                text(ui.painter(), page.min.x + PAD, page.min.y + 28.0, msg, regular(FS_ROW), sp::TEXT_TERTIARY, page.width() - 2.0 * PAD);
             }
         }
     }
@@ -540,42 +549,42 @@ impl App {
             self.sp.artists.shown = index_order(&st.index, &f, st.followed_only, st.sort);
             self.sp.artists.shown_key = skey;
         }
-        let title = text(&p, x + 18.0, top + 32.0, "Artists", regular(18.0), sp::TEXT, 120.0);
-        text(&p, title.max.x + 14.0, top + 32.0, &super::thousands(self.sp.artists.shown.len()), regular(12.5), sp::TEXT_SECONDARY, 80.0);
-        let field = Rect::from_min_size(pos2(x + 14.0, top + 46.0), vec2(INDEX_W - 28.0, 26.0));
-        p.rect_filled(field, CornerRadius::same(3), sp::INDEX_FIELD);
-        let inner = Rect::from_min_max(pos2(field.min.x + 12.0, field.min.y + 2.0), pos2(field.max.x - 28.0, field.max.y - 2.0));
+        let title = text(&p, x + 12.0, top + 23.0, "Artists", regular(FS_PAGE), sp::TEXT, 100.0);
+        text(&p, title.max.x + 10.0, top + 23.0, &super::thousands(self.sp.artists.shown.len()), regular(FS_SMALL), sp::TEXT_SECONDARY, 60.0);
+        let field = Rect::from_min_size(pos2(x + 10.0, top + 33.0), vec2(INDEX_W - 20.0, 20.0));
+        p.rect_filled(field, CornerRadius::same(2), sp::INDEX_FIELD);
+        let inner = Rect::from_min_max(pos2(field.min.x + 8.0, field.min.y + 1.0), pos2(field.max.x - 20.0, field.max.y - 1.0));
         let edit = egui::TextEdit::singleline(&mut self.sp.artists.filter)
             .id(Id::new("sp_artists_filter"))
             .frame(egui::Frame::NONE)
-            .font(regular(12.5))
+            .font(regular(FS_SMALL))
             .text_color(sp::TEXT)
-            .hint_text(egui::RichText::new("Filter artists").color(sp::TEXT_TERTIARY))
+            .hint_text(egui::RichText::new("Filter artists").font(regular(10.0)).color(sp::TEXT_TERTIARY))
             .vertical_align(egui::Align::Center)
             .desired_width(inner.width());
         ui.put(inner, edit);
-        icons::paint(&p, Icon::Search, pos2(field.max.x - 16.0, field.center().y), 0.8, sp::ICON_DIM);
+        icons::paint(&p, Icon::Search, pos2(field.max.x - 10.0, field.center().y), 0.55, sp::ICON_DIM);
 
         // The sort (as Albums': the value and a chevron) and Followed, a flat toggle lit gray.
-        let row_y = top + 80.0;
+        let (row_y, row_h) = (top + 57.0, 22.0);
         let sort_label = self.sp.artists.sort.label();
-        let sw = text_width(&p, sort_label, regular(12.5));
-        let sort_rect = Rect::from_min_max(pos2(x + 14.0, row_y), pos2(x + 18.0 + sw + 18.0, row_y + 26.0));
+        let sw = text_width(&p, sort_label, regular(FS_SMALL));
+        let sort_rect = Rect::from_min_max(pos2(x + 10.0, row_y), pos2(x + 12.0 + sw + 14.0, row_y + row_h));
         let sresp = ui.interact(sort_rect, Id::new("sp_artists_sort"), Sense::click());
         hand(&sresp);
-        text(&p, x + 18.0, row_y + 17.5, sort_label, regular(12.5), sp::TEXT, INDEX_W);
-        icons::paint(&p, Icon::ChevronDown, pos2(x + 18.0 + sw + 10.0, row_y + 13.0), 1.0, sp::TEXT_SECONDARY);
+        text(&p, x + 12.0, base(row_y, row_h, FS_SMALL), sort_label, regular(FS_SMALL), sp::TEXT, INDEX_W);
+        icons::paint(&p, Icon::ChevronDown, pos2(x + 12.0 + sw + 7.0, row_y + row_h / 2.0), 0.75, sp::TEXT_SECONDARY);
         if sresp.clicked() {
             self.sp.artists.sort_menu = !self.sp.artists.sort_menu;
         }
-        let fw = text_width(&p, "Followed", regular(12.5)) + 22.0;
-        let fol = Rect::from_min_size(pos2(x + INDEX_W - 14.0 - fw, row_y), vec2(fw, 26.0));
+        let lw = text_width(&p, "Followed", regular(FS_SMALL));
+        let fw = lw + 16.0;
+        let fol = Rect::from_min_size(pos2(x + INDEX_W - 10.0 - fw, row_y), vec2(fw, row_h));
         let fresp = ui.interact(fol, Id::new("sp_artists_followed"), Sense::click());
         hand(&fresp);
         let on = self.sp.artists.followed_only;
-        p.rect_filled(fol, CornerRadius::same(3), if on { sp::TOGGLE_ON } else { sp::INDEX_FIELD });
-        let lw = text_width(&p, "Followed", regular(12.5));
-        text(&p, fol.center().x - lw / 2.0, row_y + 17.5, "Followed", regular(12.5), if on || fresp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, fw);
+        p.rect_filled(fol, CornerRadius::same(2), if on { sp::TOGGLE_ON } else { sp::INDEX_FIELD });
+        text(&p, fol.center().x - lw / 2.0, base(row_y, row_h, FS_SMALL), "Followed", regular(FS_SMALL), if on || fresp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, fw);
         if fresp.clicked() {
             self.sp.artists.followed_only = !on;
         }
@@ -620,18 +629,18 @@ impl App {
                 }
                 hand(&resp);
                 let pic = image.or_else(|| self.artists.get(&id).and_then(|a| a.artist.as_ref()).and_then(|a| a.cover(160)).map(str::to_string));
-                self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(row.min.x + 32.0, row.min.y + 20.0), 15.0);
+                self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(row.min.x + 21.0, row.center().y), 11.0);
                 let is_playing = playing.as_deref() == Some(id.as_str());
-                text(&p, row.min.x + 56.0, row.min.y + 19.0, &name, regular(13.5), sp::TEXT, INDEX_W - if is_playing { 90.0 } else { 70.0 });
+                text(&p, row.min.x + 38.0, row.min.y + 13.0, &name, regular(FS_ROW), sp::TEXT, INDEX_W - if is_playing { 64.0 } else { 48.0 });
                 let sub = match (sort, liked) {
                     // Sorted by liked songs, the line says how many.
                     (IndexSort::Liked, n) if n > 0 => plural(n, "liked song", "liked songs"),
                     _ if albums > 0 => plural(albums, "album", "albums"),
                     _ => "Following".into(),
                 };
-                text(&p, row.min.x + 56.0, row.min.y + 34.0, &sub, regular(11.5), if on { sp::TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, INDEX_W - 70.0);
+                text(&p, row.min.x + 38.0, row.min.y + 25.5, &sub, regular(FS_ROW), if on { sp::TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, INDEX_W - 48.0);
                 if is_playing {
-                    icons::paint(&p, Icon::Speaker, pos2(row.max.x - 20.0, row.center().y), 0.75, sp::accent_playing());
+                    icons::paint(&p, Icon::Speaker, pos2(row.max.x - 14.0, row.center().y), 0.55, sp::accent_playing());
                 }
                 if resp.clicked() {
                     open = Some(id);
@@ -639,7 +648,7 @@ impl App {
             }
             if n == 0 && !self.sp.artists.index.is_empty() {
                 let msg = if self.sp.artists.followed_only && self.sp.artists.filter.trim().is_empty() { "You don't follow any artists." } else { "No artists match." };
-                text(ui.painter(), origin.x + 18.0, origin.y + 24.0, msg, regular(13.0), sp::TEXT_TERTIARY, INDEX_W - 30.0);
+                text(ui.painter(), origin.x + 12.0, origin.y + 17.0, msg, regular(FS_ROW), sp::TEXT_TERTIARY, INDEX_W - 20.0);
             }
         });
         if self.sp.artists.sort_menu {
@@ -779,7 +788,7 @@ impl App {
         let mut l = Layout { liked_y: None, liked_runs: Vec::new(), show_all_y: None, saved_y: None, bands: Vec::new(), releases_y: None, rows: Vec::new(), height: 0.0 };
         if !st.liked.is_empty() {
             l.liked_y = Some(y);
-            y += 33.0;
+            y += 23.0;
             let tracks = self.lists.get(LIKED).map(|l| &l.tracks);
             let album = |k: usize| tracks.and_then(|t| t.get(st.liked[k])).and_then(|t| t.album.as_ref()).and_then(|a| a.id.as_deref());
             let mut k = 0;
@@ -795,28 +804,28 @@ impl App {
             }
             if st.liked.len() > LIKED_FIRST {
                 l.show_all_y = Some(y);
-                y += 34.0;
+                y += 24.0;
             }
-            y += 22.0;
+            y += 14.0;
         }
         if !st.saved.is_empty() {
             l.saved_y = Some(y);
-            y += 24.0;
+            y += 20.0;
             for &i in &st.saved {
                 let h = band_height(self.sp_album_song_count(&self.saved_albums[i]), BAND_COVER);
                 l.bands.push((i, y, h));
                 y += h;
             }
-            y += 14.0;
+            y += 10.0;
         }
         // Left out once it's known there's nothing of theirs outside your library.
         let has_releases = st.discography.contains_key(&st.page_artist) && (!st.rows.is_empty() || st.pending > 0);
         let failed = st.discography_failed.contains(&st.page_artist);
         if !st.discography.contains_key(&st.page_artist) || has_releases || failed {
             l.releases_y = Some(y);
-            y += 72.0;
+            y += RELEASES_HEAD;
             for (_, id) in &st.rows {
-                let extra = if st.open.as_deref() == Some(id.as_str()) { self.sp_release_songs(id) as f32 * TRACK_ROW + 10.0 } else { 0.0 };
+                let extra = if st.open.as_deref() == Some(id.as_str()) { self.sp_release_songs(id) as f32 * TRACK_ROW + 6.0 } else { 0.0 };
                 l.rows.push((y, RELEASE_ROW + extra));
                 y += RELEASE_ROW + extra;
             }
@@ -825,10 +834,10 @@ impl App {
                 y += RELEASE_ROW;
             }
             if l.rows.is_empty() {
-                y += 40.0;
+                y += 28.0;
             }
         }
-        l.height = y + 24.0;
+        l.height = y + PAD;
         l
     }
 
@@ -844,7 +853,7 @@ impl App {
         let liked_shown = if self.sp.artists.liked_open { self.sp.artists.liked.len() } else { self.sp.artists.liked.len().min(LIKED_FIRST) };
         let layout = self.sp_artist_layout(liked_shown);
         let w = page.width();
-        let (cov_x, rx) = (24.0, w - 24.0);
+        let (cov_x, rx) = (PAD, w - PAD);
 
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page));
         child.set_clip_rect(page);
@@ -861,10 +870,10 @@ impl App {
 
             // Header: picture, name, what you have of theirs; Play and Shuffle.
             if vis(0.0, HEADER) {
-                self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(o.x + cov_x + 22.0, o.y + 44.0), 24.0);
+                self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(o.x + cov_x + 17.0, o.y + 30.0), 17.0);
                 let p = ui.painter().clone();
-                let (bplay, bshuffle) = (Rect::from_min_size(pos2(o.x + rx - 154.0, o.y + 26.0), vec2(64.0, 28.0)), Rect::from_min_size(pos2(o.x + rx - 84.0, o.y + 26.0), vec2(84.0, 28.0)));
-                text(&p, o.x + cov_x + 58.0, o.y + 40.0, &name, regular(21.0), sp::TEXT, bplay.min.x - o.x - cov_x - 74.0);
+                let (bplay, bshuffle) = (Rect::from_min_size(pos2(o.x + rx - 112.0, o.y + 19.0), vec2(46.0, 22.0)), Rect::from_min_size(pos2(o.x + rx - 60.0, o.y + 19.0), vec2(60.0, 22.0)));
+                text(&p, o.x + cov_x + 42.0, o.y + 27.0, &name, regular(FS_PAGE), sp::TEXT, bplay.min.x - o.x - cov_x - 54.0);
                 let mut facts = Vec::new();
                 if self.followed_artists.iter().any(|a| a.id == id) {
                     facts.push("Following".to_string());
@@ -875,7 +884,7 @@ impl App {
                 if !self.sp.artists.liked.is_empty() {
                     facts.push(plural(self.sp.artists.liked.len(), "liked song", "liked songs"));
                 }
-                text(&p, o.x + cov_x + 58.0, o.y + 61.0, &facts.join("  ·  "), regular(12.5), sp::TEXT_SECONDARY, bplay.min.x - o.x - cov_x - 74.0);
+                text(&p, o.x + cov_x + 42.0, o.y + 42.0, &facts.join("  ·  "), regular(FS_SMALL), sp::TEXT_SECONDARY, bplay.min.x - o.x - cov_x - 54.0);
                 if let Some(t) = self.sp_artist_buttons(ui, bplay, bshuffle, id, "header") {
                     play = Some(t);
                 }
@@ -887,8 +896,8 @@ impl App {
 
             // Saved albums: the Albums page's bands.
             if let Some(sy) = layout.saved_y {
-                if vis(sy, sy + 24.0) {
-                    text(ui.painter(), o.x + cov_x, o.y + sy + 18.0, "Saved albums", semibold(14.5), sp::TEXT, 300.0);
+                if vis(sy, sy + 20.0) {
+                    text(ui.painter(), o.x + cov_x, o.y + sy + 14.0, "Saved albums", semibold(FS_HEAD), sp::TEXT, 300.0);
                 }
                 let style = BandStyle { cover: BAND_COVER, facts: BandFacts::Artist, owner: BandOwner::Artist };
                 let mut missing = Vec::new();
@@ -901,7 +910,7 @@ impl App {
                         let album = self.saved_albums[i].clone();
                         // A line under each band, the last one too when Other releases follows.
                         let line = k + 1 < layout.bands.len() || layout.releases_y.is_some();
-                        self.sp_album_band(ui, &album, pos2(o.x, o.y + by), (cov_x, cov_x + BAND_COVER + 22.0, rx), line, style);
+                        self.sp_album_band(ui, &album, pos2(o.x, o.y + by), (cov_x, cov_x + BAND_COVER + 16.0, rx), line, style);
                     }
                 }
                 self.sp_request_albums(missing);
@@ -920,16 +929,16 @@ impl App {
         let offset = out.state.offset.y;
 
         // Once the header has scrolled away, a bar keeps the artist named, with Play and Shuffle.
-        if offset >= 40.0 {
+        if offset >= 28.0 {
             let bar = Rect::from_min_size(page.min, vec2(w, STICKY));
             // Takes the pointer from the rows scrolled under it.
             ui.interact(bar, Id::new("sp_artist_sticky"), Sense::click());
             let p = ui.painter().clone();
             p.rect_filled(bar, CornerRadius::ZERO, sp::SURFACE_MAIN);
             p.rect_filled(Rect::from_min_size(pos2(bar.min.x, bar.max.y), vec2(w, 1.0)), CornerRadius::ZERO, sp::LINE);
-            self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(bar.min.x + 38.0, bar.min.y + 26.0), 14.0);
-            let (bplay, bshuffle) = (Rect::from_min_size(pos2(bar.min.x + rx - 154.0, bar.min.y + 12.0), vec2(64.0, 28.0)), Rect::from_min_size(pos2(bar.min.x + rx - 84.0, bar.min.y + 12.0), vec2(84.0, 28.0)));
-            text(&p, bar.min.x + 62.0, bar.min.y + 32.0, &name, regular(16.0), sp::TEXT, bplay.min.x - bar.min.x - 78.0);
+            self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(bar.min.x + PAD + 12.0, bar.center().y), 12.0);
+            let (bplay, bshuffle) = (Rect::from_min_size(pos2(bar.min.x + rx - 112.0, bar.min.y + 7.0), vec2(46.0, 22.0)), Rect::from_min_size(pos2(bar.min.x + rx - 60.0, bar.min.y + 7.0), vec2(60.0, 22.0)));
+            text(&p, bar.min.x + PAD + 30.0, base(bar.min.y, STICKY, 12.0), &name, regular(12.0), sp::TEXT, bplay.min.x - bar.min.x - PAD - 42.0);
             if let Some(t) = self.sp_artist_buttons(ui, bplay, bshuffle, id, "sticky") {
                 play = Some(t);
             }
@@ -948,8 +957,7 @@ impl App {
             let resp = ui.interact(b, Id::new(("sp_artist_play", salt, shuffled)), Sense::click());
             hand(&resp);
             p.rect_filled(b, CornerRadius::same(2), if resp.hovered() { sp::TOGGLE_ON } else { sp::CHIP });
-            icons::paint(&p, icon, pos2(b.min.x + 17.0, b.min.y + 14.0), 0.8, sp::TEXT);
-            text(&p, b.min.x + 32.0, b.min.y + 18.5, label, regular(12.5), sp::TEXT, b.width() - 34.0);
+            flat_face(&p, b, icon, label, sp::TEXT);
             if resp.clicked() {
                 out = Some(PlayTarget::Context { uri: format!("spotify:artist:{id}"), track_uri: None, index: None, shuffle: shuffled });
             }
@@ -957,7 +965,7 @@ impl App {
         out
     }
 
-    /// Liked songs: runs of one album share a 40px cover (as in a playlist), the album and year
+    /// Liked songs: runs of one album share a 20px cover (as in a playlist), the album and year
     /// said once; then Show all.
     fn sp_artist_liked(&mut self, ui: &mut Ui, o: Pos2, vp: Rect, layout: &Layout, id: &str, cols: (f32, f32)) -> Option<PlayTarget> {
         let ly = layout.liked_y?;
@@ -965,15 +973,15 @@ impl App {
         let vis = |y0: f32, y1: f32| y1 >= vp.min.y && y0 <= vp.max.y;
         let p = ui.painter().clone();
         let total = self.sp.artists.liked.len();
-        if vis(ly, ly + 33.0) {
-            let h = text(&p, o.x + cov_x, o.y + ly + 20.0, "Liked songs", semibold(14.5), sp::TEXT, 200.0);
-            text(&p, h.max.x + 12.0, o.y + ly + 20.0, &super::thousands(total), regular(12.5), sp::TEXT_SECONDARY, 80.0);
-            p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, o.y + ly + 32.0), pos2(o.x + rx, o.y + ly + 33.0)), CornerRadius::ZERO, sp::LINE);
+        if vis(ly, ly + 23.0) {
+            let h = text(&p, o.x + cov_x, o.y + ly + 14.0, "Liked songs", semibold(FS_HEAD), sp::TEXT, 200.0);
+            text(&p, h.max.x + 8.0, o.y + ly + 14.0, &super::thousands(total), regular(FS_SMALL), sp::TEXT_SECONDARY, 80.0);
+            p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, o.y + ly + 22.0), pos2(o.x + rx, o.y + ly + 23.0)), CornerRadius::ZERO, sp::LINE);
         }
-        let gutter = cov_x + LIKED_COVER + 20.0;
-        let c_title = cov_x + LIKED_COVER + 40.0;
-        let c_album = cov_x + LIKED_COVER + 270.0;
-        let col_time = rx - 34.0;
+        let gutter = cov_x + LIKED_COVER + 13.0;
+        let c_title = cov_x + LIKED_COVER + 26.0;
+        let c_album = cov_x + LIKED_COVER + 200.0;
+        let col_time = rx - 24.0;
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let focus = self.sp.focus;
         let mut clicked: Option<(usize, RowClick)> = None;
@@ -986,7 +994,7 @@ impl App {
             }
             let tracks: Vec<Track> = (start..start + n).filter_map(|k| self.lists.get(LIKED).and_then(|l| l.tracks.get(self.sp.artists.liked[k])).cloned()).collect();
             let Some(first) = tracks.first() else { continue };
-            let cov = Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + LIKED_PAD), vec2(LIKED_COVER, LIKED_COVER));
+            let cov = Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + LIKED_PAD + (LIKED_ROW - LIKED_COVER) / 2.0), vec2(LIKED_COVER, LIKED_COVER));
             self.cover_in(ui, first.cover(300), cov, 0);
             let cresp = ui.interact(cov, Id::new(("sp_artist_liked_cover", start)), Sense::click());
             hand(&cresp);
@@ -995,33 +1003,33 @@ impl App {
             }
             let mut ty = o.y + ry + LIKED_PAD + (inner - n as f32 * LIKED_ROW) / 2.0;
             for (j, t) in tracks.iter().enumerate() {
-                let row = Rect::from_min_max(pos2(o.x + gutter - 12.0, ty), pos2(o.x + rx, ty + LIKED_ROW));
+                let row = Rect::from_min_max(pos2(o.x + gutter - 9.0, ty), pos2(o.x + rx, ty + LIKED_ROW));
                 let resp = ui.interact(row, Id::new(("sp_artist_liked_row", start + j)), Sense::click());
                 let playing = now_uri.as_deref() == Some(t.uri.as_str());
                 let sel = self.sp.artists.sel == Some(Sel::Liked(t.uri.clone())) || self.sp.picks.has(&list, start + j);
-                let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + LIKED_ROW - 2.0));
+                let band = Rect::from_min_max(pos2(row.min.x, ty + 1.0), pos2(row.max.x, ty + LIKED_ROW - 1.0));
                 if sel {
                     p.rect_filled(band, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                 }
                 self.song_row_hover(ui, &p, row, band, sel, false);
                 let sel_text = sel && focus == Focus::Page;
                 let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
-                let base = ty + 20.5;
+                let base = base(ty, LIKED_ROW, FS_ROW);
                 if j == 0 {
                     let a = t.album.as_ref();
                     let label = match a.map(|a| a.year()).unwrap_or("") {
                         "" => t.album_name().to_string(),
                         y => format!("{}  ·  {y}", t.album_name()),
                     };
-                    text(&p, o.x + c_album, base, &label, regular(12.5), second, col_time - c_album - 46.0);
+                    text(&p, o.x + c_album, base, &label, regular(FS_ROW), second, col_time - c_album - 30.0);
                 }
                 if playing {
-                    icons::paint(&p, Icon::Speaker, pos2(o.x + gutter, ty + LIKED_ROW / 2.0), 0.8, sp::accent_playing());
+                    icons::paint(&p, Icon::Speaker, pos2(o.x + gutter, ty + LIKED_ROW / 2.0), 0.6, sp::accent_playing());
                 }
                 let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
-                text(&p, o.x + c_title, base, &t.name, regular(13.5), title_c, c_album - c_title - 16.0);
+                text(&p, o.x + c_title, base, &t.name, regular(FS_ROW), title_c, c_album - c_title - 12.0);
                 // Every song here is liked: no heart, as on Liked Songs.
-                text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::accent_playing() } else { second });
+                text_end(&p, o.x + col_time + 16.0, base, &clock(t.duration_ms), regular(FS_ROW), if playing { sp::accent_playing() } else { second });
                 if let Some(click) = self.song_click(&resp) {
                     clicked = Some((start + j, click));
                 }
@@ -1032,12 +1040,12 @@ impl App {
         }
         // Show all, under the last song, lined up with the titles.
         if let Some(sy) = layout.show_all_y {
-            if vis(sy, sy + 34.0) {
+            if vis(sy, sy + 24.0) {
                 let open = self.sp.artists.liked_open;
                 let label = if open { "Show less".to_string() } else { format!("Show all {}", super::thousands(total)) };
-                let r = text(&p, o.x + c_title, o.y + sy + 24.0, &label, regular(12.5), sp::TEXT_SECONDARY, 200.0);
-                icons::paint(&p, if open { Icon::ChevronUp } else { Icon::ChevronDown }, pos2(r.max.x + 10.0, o.y + sy + 20.0), 1.0, sp::TEXT_SECONDARY);
-                let resp = ui.interact(Rect::from_min_max(pos2(r.min.x - 4.0, o.y + sy + 8.0), pos2(r.max.x + 20.0, o.y + sy + 30.0)), Id::new(("sp_artist_show_all", id)), Sense::click());
+                let r = text(&p, o.x + c_title, o.y + sy + 16.0, &label, regular(FS_ROW), sp::TEXT_SECONDARY, 200.0);
+                icons::paint(&p, if open { Icon::ChevronUp } else { Icon::ChevronDown }, pos2(r.max.x + 8.0, o.y + sy + 12.5), 0.75, sp::TEXT_SECONDARY);
+                let resp = ui.interact(Rect::from_min_max(pos2(r.min.x - 3.0, o.y + sy + 4.0), pos2(r.max.x + 14.0, o.y + sy + 21.0)), Id::new(("sp_artist_show_all", id)), Sense::click());
                 hand(&resp);
                 if resp.clicked() {
                     self.sp.artists.liked_open = !open;
@@ -1081,17 +1089,17 @@ impl App {
         let (cov_x, rx) = cols;
         let vis = |y0: f32, y1: f32| y1 >= vp.min.y && y0 <= vp.max.y;
         let p = ui.painter().clone();
-        if vis(ry, ry + 72.0) {
-            let h = text(&p, o.x + cov_x, o.y + ry + 18.0, "Other releases", semibold(14.5), sp::TEXT, 200.0);
-            text(&p, h.max.x + 22.0, o.y + ry + 18.0, "not in your library", regular(12.5), sp::TEXT_TERTIARY, 200.0);
+        if vis(ry, ry + RELEASES_HEAD) {
+            let h = text(&p, o.x + cov_x, o.y + ry + 13.0, "Other releases", semibold(FS_HEAD), sp::TEXT, 200.0);
+            text(&p, h.max.x + 14.0, o.y + ry + 13.0, "not in your library", regular(FS_SMALL), sp::TEXT_TERTIARY, 200.0);
             // Newest / Oldest.
             let label = self.sp.artists.order.label();
-            let lw = text_width(&p, label, regular(12.5));
-            let button = Rect::from_min_max(pos2(o.x + rx - 16.0 - lw - 4.0, o.y + ry + 2.0), pos2(o.x + rx + 4.0, o.y + ry + 26.0));
+            let lw = text_width(&p, label, regular(FS_SMALL));
+            let button = Rect::from_min_max(pos2(o.x + rx - 11.0 - lw - 3.0, o.y + ry + 1.0), pos2(o.x + rx + 3.0, o.y + ry + 18.0));
             let resp = ui.interact(button, Id::new(("sp_artist_order", id)), Sense::click());
             hand(&resp);
-            text_end(&p, o.x + rx - 16.0, o.y + ry + 18.0, label, regular(12.5), sp::TEXT);
-            icons::paint(&p, Icon::ChevronDown, pos2(o.x + rx - 4.0, o.y + ry + 14.0), 1.0, sp::TEXT_SECONDARY);
+            text_end(&p, o.x + rx - 11.0, o.y + ry + 13.0, label, regular(FS_SMALL), sp::TEXT);
+            icons::paint(&p, Icon::ChevronDown, pos2(o.x + rx - 3.0, o.y + ry + 9.5), 0.75, sp::TEXT_SECONDARY);
             if resp.clicked() {
                 self.sp.artists.order_menu = !self.sp.artists.order_menu;
             }
@@ -1102,21 +1110,23 @@ impl App {
             let mut x = o.x + cov_x;
             for (kind, count) in self.sp_release_counts(id) {
                 let on = self.sp.artists.kind == kind;
-                let lw = text_width(&p, kind.label(), regular(12.5));
+                let lw = text_width(&p, kind.label(), regular(FS_SMALL));
                 let cs = count.to_string();
-                let cw = text_width(&p, &cs, regular(12.0));
-                let pill = Rect::from_min_size(pos2(x, o.y + ry + 32.0), vec2(11.0 + lw + 12.0 + cw + 11.0, 26.0));
+                let cw = text_width(&p, &cs, regular(FS_SMALL));
+                // Pills 18 tall (18e).
+                let pill = Rect::from_min_size(pos2(x, o.y + ry + 22.0), vec2(8.0 + lw + 6.0 + cw + 8.0, 18.0));
                 let resp = ui.interact(pill, Id::new(("sp_artist_pill", kind.label())), Sense::click());
                 hand(&resp);
-                p.rect_filled(pill, CornerRadius::same(13), if on { sp::PILL_ON } else { sp::PILL });
-                text(&p, pill.min.x + 11.0, pill.min.y + 17.5, kind.label(), regular(12.5), if on { sp::PILL_TEXT_ON } else { sp::PILL_TEXT }, lw + 2.0);
-                text_end(&p, pill.max.x - 11.0, pill.min.y + 17.5, &cs, regular(12.0), if on { sp::PILL_TEXT } else { sp::TEXT_TERTIARY });
+                p.rect_filled(pill, CornerRadius::same(9), if on { sp::PILL_ON } else { sp::PILL });
+                let by = base(pill.min.y, 18.0, FS_SMALL);
+                text(&p, pill.min.x + 8.0, by, kind.label(), regular(FS_SMALL), if on { sp::PILL_TEXT_ON } else { sp::PILL_TEXT }, lw + 2.0);
+                text_end(&p, pill.max.x - 8.0, by, &cs, regular(FS_SMALL), if on { sp::PILL_TEXT } else { sp::TEXT_TERTIARY });
                 if resp.clicked() {
                     self.sp.artists.kind = kind;
                 }
-                x = pill.max.x + 8.0;
+                x = pill.max.x + 6.0;
             }
-            p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, o.y + ry + 72.0), pos2(o.x + rx, o.y + ry + 73.0)), CornerRadius::ZERO, sp::LINE);
+            p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, o.y + ry + RELEASES_HEAD), pos2(o.x + rx, o.y + ry + RELEASES_HEAD + 1.0)), CornerRadius::ZERO, sp::LINE);
         }
         if layout.rows.is_empty() {
             let failed = self.sp.artists.discography_failed.contains(id);
@@ -1125,9 +1135,9 @@ impl App {
             } else {
                 ("", false)
             };
-            let r = text(&p, o.x + cov_x, o.y + ry + 100.0, msg, regular(13.0), sp::TEXT_TERTIARY, 400.0);
+            let r = text(&p, o.x + cov_x, o.y + ry + RELEASES_HEAD + 20.0, msg, regular(FS_ROW), sp::TEXT_TERTIARY, 400.0);
             if retry {
-                let b = text(&p, r.max.x + 10.0, o.y + ry + 100.0, "Retry", regular(13.0), sp::TEXT, 120.0);
+                let b = text(&p, r.max.x + 7.0, o.y + ry + RELEASES_HEAD + 20.0, "Retry", regular(FS_ROW), sp::TEXT, 120.0);
                 let resp = ui.interact(b.expand(4.0), Id::new(("sp_artist_retry", id)), Sense::click());
                 hand(&resp);
                 if resp.clicked() {
@@ -1161,8 +1171,8 @@ impl App {
             self.sp_send_releases(missing.into_iter().map(|(_, r)| r).take(BATCH).collect());
         }
 
-        let tx = cov_x + RELEASE_COVER + 18.0;
-        let col_time = rx - 34.0;
+        let tx = cov_x + RELEASE_COVER + 12.0;
+        let col_time = rx - 24.0;
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let focus = self.sp.focus;
         let first = layout.rows.partition_point(|(y, h)| y + h < vp.min.y);
@@ -1175,25 +1185,21 @@ impl App {
             let y = o.y + y0;
             let Some((group, rid)) = self.sp.artists.rows.get(k).cloned() else {
                 // Not here yet: a quiet placeholder.
-                p.rect_filled(Rect::from_min_size(pos2(o.x + cov_x, y + 8.0), vec2(RELEASE_COVER, RELEASE_COVER)), CornerRadius::ZERO, sp::FIELD);
-                p.rect_filled(Rect::from_min_size(pos2(o.x + tx, y + 20.0), vec2(120.0 + (k * 37 % 90) as f32, 10.0)), CornerRadius::same(3), sp::FIELD);
-                p.rect_filled(Rect::from_min_size(pos2(o.x + tx, y + 42.0), vec2(90.0, 8.0)), CornerRadius::same(3), sp::FIELD);
+                release_placeholder(&p, o.x + cov_x, o.x + tx, y, k);
                 p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, y + h), pos2(o.x + rx, y + h + 1.0)), CornerRadius::ZERO, sp::LINE);
                 continue;
             };
             let Some(r) = self.sp.artists.refs.get(&rid).cloned() else {
-                p.rect_filled(Rect::from_min_size(pos2(o.x + cov_x, y + 8.0), vec2(RELEASE_COVER, RELEASE_COVER)), CornerRadius::ZERO, sp::FIELD);
-                p.rect_filled(Rect::from_min_size(pos2(o.x + tx, y + 20.0), vec2(120.0 + (k * 37 % 90) as f32, 10.0)), CornerRadius::same(3), sp::FIELD);
-                p.rect_filled(Rect::from_min_size(pos2(o.x + tx, y + 42.0), vec2(90.0, 8.0)), CornerRadius::same(3), sp::FIELD);
+                release_placeholder(&p, o.x + cov_x, o.x + tx, y, k);
                 p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, y + h), pos2(o.x + rx, y + h + 1.0)), CornerRadius::ZERO, sp::LINE);
                 continue;
             };
             let open = self.sp.artists.open.as_deref() == Some(rid.as_str());
             let sel = self.sp.artists.sel == Some(Sel::Release(rid.clone()));
             let sel_text = sel && focus == Focus::Page;
-            let head = Rect::from_min_max(pos2(o.x + cov_x - 8.0, y + 4.0), pos2(o.x + rx, y + RELEASE_ROW - 4.0));
+            let head = Rect::from_min_max(pos2(o.x + cov_x - 6.0, y + 3.0), pos2(o.x + rx, y + RELEASE_ROW - 3.0));
             if open {
-                p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x - 8.0, y + 4.0), pos2(o.x + rx, y + h)), CornerRadius::same(2), sp::RELEASE_OPEN);
+                p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x - 6.0, y + 3.0), pos2(o.x + rx, y + h)), CornerRadius::same(2), sp::RELEASE_OPEN);
             }
             if sel {
                 p.rect_filled(head, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
@@ -1202,8 +1208,8 @@ impl App {
             let cov = Rect::from_min_size(pos2(o.x + cov_x, y + (RELEASE_ROW - RELEASE_COVER) / 2.0), vec2(RELEASE_COVER, RELEASE_COVER));
             self.cover_in(ui, r.cover(300), cov, 0);
             let icon_c = if sel_text { sp::SELECTION_ICON } else { sp::TEXT_SECONDARY };
-            let title = text(&p, o.x + tx, y + 31.0, &r.name, regular(14.0), if sel_text { sp::SELECTION_TEXT } else { sp::TEXT }, rx - tx - 170.0);
-            icons::paint(&p, if open { Icon::ChevronDown } else { Icon::ChevronRight }, pos2(title.max.x + 14.0, y + 26.5), 1.0, icon_c);
+            let title = text(&p, o.x + tx, y + 17.5, &r.name, regular(FS_ROW), if sel_text { sp::SELECTION_TEXT } else { sp::TEXT }, rx - tx - 120.0);
+            icons::paint(&p, if open { Icon::ChevronDown } else { Icon::ChevronRight }, pos2(title.max.x + 9.0, y + 13.5), 0.75, icon_c);
             let songs = r.total_tracks.unwrap_or(0) as usize;
             let sub = if group == 3 {
                 [Some("Appears on".to_string()), Some(r.artists_str()).filter(|s| !s.is_empty()), Some(r.year().to_string()).filter(|s| !s.is_empty())]
@@ -1211,19 +1217,19 @@ impl App {
                 [Some(type_label(&r).to_string()), Some(r.year().to_string()).filter(|s| !s.is_empty()), (songs > 0).then(|| plural(songs, "song", "songs"))]
             };
             let sub: Vec<String> = sub.into_iter().flatten().collect();
-            text(&p, o.x + tx, y + 50.0, &sub.join("  ·  "), regular(12.5), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY }, rx - tx - 170.0);
+            text(&p, o.x + tx, y + 31.0, &sub.join("  ·  "), regular(FS_ROW), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY }, rx - tx - 120.0);
             let liked = self.sp.artists.liked_by_album.get(&rid).copied().unwrap_or(0);
             if liked > 0 {
                 let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY };
-                icons::paint(&p, Icon::Heart, pos2(o.x + rx - 118.0, y + RELEASE_ROW / 2.0), 0.7, sp::accent_liked());
-                text(&p, o.x + rx - 106.0, y + RELEASE_ROW / 2.0 + 4.5, &format!("{liked} liked"), regular(12.0), second, 80.0);
+                icons::paint(&p, Icon::Heart, pos2(o.x + rx - 82.0, y + RELEASE_ROW / 2.0), 0.55, sp::accent_liked());
+                text(&p, o.x + rx - 74.0, y + RELEASE_ROW / 2.0 + 3.5, &format!("{liked} liked"), regular(FS_SMALL), second, 60.0);
             }
             // + saves the release.
-            let plus_c = pos2(o.x + rx - 18.0, y + RELEASE_ROW / 2.0);
-            let plus = ui.interact(Rect::from_center_size(plus_c, vec2(28.0, 28.0)), Id::new(("sp_release_save", &rid)), Sense::click());
+            let plus_c = pos2(o.x + rx - 10.0, y + RELEASE_ROW / 2.0);
+            let plus = ui.interact(Rect::from_center_size(plus_c, vec2(20.0, 20.0)), Id::new(("sp_release_save", &rid)), Sense::click());
             hand(&plus);
-            p.circle_stroke(plus_c, 12.0, egui::Stroke::new(1.4, if sel_text { sp::SELECTION_ICON } else if plus.hovered() { sp::SAVE_PLUS } else { sp::SAVE_RING }));
-            icons::paint(&p, Icon::Plus, plus_c, 0.75, if sel_text { sp::SELECTION_ICON } else { sp::SAVE_PLUS });
+            p.circle_stroke(plus_c, 8.0, egui::Stroke::new(1.0, if sel_text { sp::SELECTION_ICON } else if plus.hovered() { sp::SAVE_PLUS } else { sp::SAVE_RING }));
+            icons::paint(&p, Icon::Plus, plus_c, 0.5, if sel_text { sp::SELECTION_ICON } else { sp::SAVE_PLUS });
             if plus.clicked() {
                 save = Some(rid.clone());
             } else if resp.clicked() {
@@ -1246,7 +1252,7 @@ impl App {
                     if ty > o.y + vp.max.y {
                         break;
                     }
-                    let row = Rect::from_min_max(pos2(o.x + tx - 8.0, ty), pos2(o.x + rx, ty + TRACK_ROW));
+                    let row = Rect::from_min_max(pos2(o.x + tx - 6.0, ty), pos2(o.x + rx, ty + TRACK_ROW));
                     if ty + TRACK_ROW >= o.y + vp.min.y {
                         let tresp = ui.interact(row, Id::new(("sp_release_track", &rid, i)), Sense::click());
                         let playing = now_uri.as_deref() == Some(t.uri.as_str());
@@ -1257,16 +1263,17 @@ impl App {
                         }
                         self.song_row_hover(ui, &p, row, row, tsel, false);
                         let st = tsel && focus == Focus::Page;
+                        let by = base(ty, TRACK_ROW, FS_ROW);
                         if playing {
-                            icons::paint(&p, Icon::Speaker, pos2(row.min.x + 18.0, ty + TRACK_ROW / 2.0), 0.8, sp::accent_playing());
+                            icons::paint(&p, Icon::Speaker, pos2(row.min.x + 14.0, ty + TRACK_ROW / 2.0), 0.6, sp::accent_playing());
                         } else {
-                            text(&p, o.x + tx + 4.0, ty + 18.5, &(i + 1).to_string(), regular(12.0), if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, 26.0);
+                            text(&p, o.x + tx + 4.0, by, &(i + 1).to_string(), regular(FS_SMALL), if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, 20.0);
                         }
-                        text(&p, o.x + tx + 32.0, ty + 18.5, &t.name, regular(13.5), if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT } else { sp::TEXT }, col_time - tx - 120.0);
+                        text(&p, o.x + tx + 26.0, by, &t.name, regular(FS_ROW), if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT } else { sp::TEXT }, col_time - tx - 84.0);
                         if t.id.as_ref().is_some_and(|tid| self.liked_set.contains(tid)) {
-                            icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, ty + TRACK_ROW / 2.0), 0.75, sp::accent_liked());
+                            icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 22.0, ty + TRACK_ROW / 2.0), 0.6, sp::accent_liked());
                         }
-                        text_end(&p, o.x + col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
+                        text_end(&p, o.x + col_time + 16.0, by, &clock(t.duration_ms), regular(FS_ROW), if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
                         if let Some(click) = self.song_click(&tresp) {
                             let target = PlayTarget::Context { uri: uri.clone(), track_uri: Some(t.uri.clone()), index: Some(i as u32), shuffle: self.player.shuffle };
                             let all: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
@@ -1296,7 +1303,7 @@ impl App {
                 if tracks.is_empty() {
                     for k in 0..self.sp_release_songs(&rid).min(30) {
                         let ty = y + RELEASE_ROW + k as f32 * TRACK_ROW;
-                        p.rect_filled(Rect::from_min_size(pos2(o.x + tx + 32.0, ty + 10.0), vec2(120.0 + (k * 37 % 90) as f32, 9.0)), CornerRadius::same(3), sp::FIELD);
+                        p.rect_filled(Rect::from_min_size(pos2(o.x + tx + 26.0, ty + 7.0), vec2(84.0 + (k * 37 % 63) as f32, 6.0)), CornerRadius::same(2), sp::FIELD);
                     }
                 }
             }
@@ -1358,23 +1365,20 @@ impl App {
     /// The index's sort menu (39), as Albums' sort menu.
     fn sp_artist_sort_menu(&mut self, ui: &mut Ui, button: Rect) {
         let ctx = ui.ctx().clone();
-        let at = pos2(button.min.x, button.max.y + 4.0);
+        let at = pos2(button.min.x, button.max.y + 1.0);
         // The click on the button itself toggles the menu (it opened in this same frame).
         let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
         let mut pick = None;
+        // TopPlayer's menu metrics, as the song menu (18e).
+        let w = menu::menu_width(&ctx.layer_painter(egui::LayerId::background()), IndexSort::ALL.iter().map(|s| s.label()));
         let area = egui::Area::new(Id::new("sp_artists_sort_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(170.0, 30.0 * IndexSort::ALL.len() as f32 + 8.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(w, menu::ITEM * IndexSort::ALL.len() as f32 + 2.0 * menu::PAD), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
-            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
+            menu::popup(p, rect);
             for (i, s) in IndexSort::ALL.into_iter().enumerate() {
-                let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0 + 30.0 * i as f32), vec2(162.0, 30.0));
+                let row = Rect::from_min_size(pos2(rect.min.x + menu::PAD, rect.min.y + menu::PAD + menu::ITEM * i as f32), vec2(w - 2.0 * menu::PAD, menu::ITEM));
                 let resp = ui.interact(row, Id::new(("sp_artists_sort_item", i)), Sense::click());
-                if resp.hovered() {
-                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                }
-                let c = if s == self.sp.artists.sort || resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY };
-                text(p, row.min.x + 14.0, row.min.y + 19.5, s.label(), regular(13.0), c, 140.0);
+                menu::choice_row(p, row, s.label(), s == self.sp.artists.sort, resp.hovered());
                 if resp.clicked() {
                     pick = Some(s);
                 }
@@ -1390,21 +1394,18 @@ impl App {
 
     fn sp_artist_order_menu(&mut self, ui: &mut Ui, button: Rect) {
         let ctx = ui.ctx().clone();
-        let at = pos2(button.max.x - 140.0, button.max.y + 4.0);
+        let w = menu::menu_width(&ctx.layer_painter(egui::LayerId::background()), [Order::Newest.label(), Order::Oldest.label()]);
+        let at = pos2(button.max.x - w, button.max.y + 3.0);
         let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
         let mut pick = None;
         let area = egui::Area::new(Id::new("sp_artist_order_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(140.0, 68.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(w, 2.0 * menu::ITEM + 2.0 * menu::PAD), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
-            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
+            menu::popup(p, rect);
             for (i, o) in [Order::Newest, Order::Oldest].into_iter().enumerate() {
-                let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0 + 30.0 * i as f32), vec2(132.0, 30.0));
+                let row = Rect::from_min_size(pos2(rect.min.x + menu::PAD, rect.min.y + menu::PAD + menu::ITEM * i as f32), vec2(w - 2.0 * menu::PAD, menu::ITEM));
                 let resp = ui.interact(row, Id::new(("sp_artist_order_item", i)), Sense::click());
-                if resp.hovered() {
-                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                }
-                text(p, row.min.x + 14.0, row.min.y + 19.5, o.label(), regular(13.0), if o == self.sp.artists.order { sp::TEXT } else { sp::TEXT_SECONDARY }, 110.0);
+                menu::choice_row(p, row, o.label(), o == self.sp.artists.order, resp.hovered());
                 if resp.clicked() {
                     pick = Some(o);
                 }
@@ -1424,16 +1425,13 @@ impl App {
         let ctx = ui.ctx().clone();
         let mut chosen = false;
         let area = egui::Area::new(Id::new("sp_release_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(180.0, 38.0), Sense::hover());
+            let w = menu::menu_width(ui.painter(), ["Open release"]);
+            let (rect, _) = ui.allocate_exact_size(vec2(w, menu::ITEM + 2.0 * menu::PAD), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
-            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
-            let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0), vec2(172.0, 30.0));
+            menu::popup(p, rect);
+            let row = Rect::from_min_size(pos2(rect.min.x + menu::PAD, rect.min.y + menu::PAD), vec2(w - 2.0 * menu::PAD, menu::ITEM));
             let resp = ui.interact(row, Id::new("sp_release_menu_open"), Sense::click());
-            if resp.hovered() {
-                p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-            }
-            text(p, row.min.x + 14.0, row.min.y + 19.5, "Open release", regular(13.0), sp::TEXT, 150.0);
+            menu::menu_row(p, row, "Open release", None, false, resp.hovered());
             chosen = resp.clicked();
         });
         if chosen {

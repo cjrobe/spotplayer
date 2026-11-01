@@ -1918,6 +1918,8 @@ impl App {
             "lyrics_loading": self.lyrics_loading,
             "side": self.side.map(|t| match t { SideTab::Queue => "queue", SideTab::Lyrics => "lyrics" }),
             "dock_collapsed": self.sp.dock.collapsed,
+            // 18e: the frame's sizes (TopPlayer's proportions), so scripts can tell the layouts apart.
+            "frame": {"title_h": super::spotplayer::TITLE_H, "sidebar_w": super::spotplayer::SIDEBAR_W, "dock_w": super::spotplayer::DOCK_W},
             // 18d: the song menu (its items, Add to playlist's entries) and the songs selected.
             "sp_menu": self.sp_menu_state(),
             "picks": {"list": self.sp.picks.list, "rows": self.sp.picks.rows.keys().collect::<Vec<_>>()},

@@ -12,7 +12,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{Action, App, Page, PlayTarget, LIKED};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick};
+use super::{base, clock, flat_face, hand, menu, regular, text, text_end, text_width, Focus, MenuPlay, RowAct, RowClick, FS_COL, FS_PAGE, FS_ROW, FS_SMALL};
 use crate::api::Req;
 use crate::model::Track;
 
@@ -73,13 +73,16 @@ struct Run {
     y: f32,
 }
 
-const COVER: f32 = 40.0;
-const ROW: f32 = 32.0;
-/// Space above and below a run's cover.
-const PAD: f32 = 6.0;
+/// Rows 24 tall, a 20 cover shared by neighbors from one album (18e).
+const COVER: f32 = 20.0;
+const ROW: f32 = 24.0;
+/// Space above and below a run.
+const PAD: f32 = 2.0;
+/// The page gutter.
+const GUTTER: f32 = super::PAD;
 /// From the page top to the column header.
-const HEADER_Y: f32 = 66.0;
-const HEADER_H: f32 = 28.0;
+const HEADER_Y: f32 = 46.0;
+const HEADER_H: f32 = 20.0;
 
 /// A run's height: its rows or its cover, whichever is taller, and the padding (mockup 02).
 fn run_height(n: usize) -> f32 {
@@ -139,8 +142,8 @@ impl App {
         let uri = if liked { String::new() } else { meta.as_ref().map(|m| m.uri.clone()).filter(|u| !u.is_empty()).unwrap_or_else(|| format!("spotify:playlist:{key}")) };
 
         let p = ui.painter().clone();
-        let left = rect.min.x + 24.0;
-        let right = rect.max.x - 24.0;
+        let left = rect.min.x + GUTTER;
+        let right = rect.max.x - GUTTER;
         let top = rect.min.y;
 
         // Header: the mosaic of the first four albums, the name and the facts.
@@ -150,11 +153,11 @@ impl App {
         };
         if mosaic.len() >= 4 {
             for (n, url) in mosaic.iter().take(4).enumerate() {
-                let cell = Rect::from_min_size(pos2(left + (n % 2) as f32 * 24.0, top + 14.0 + (n / 2) as f32 * 24.0), vec2(24.0, 24.0));
+                let cell = Rect::from_min_size(pos2(left + (n % 2) as f32 * 17.0, top + 10.0 + (n / 2) as f32 * 17.0), vec2(17.0, 17.0));
                 self.cover_in(ui, url.as_deref(), cell, 0);
             }
         } else if let Some(url) = mosaic.first() {
-            self.cover_in(ui, url.as_deref(), Rect::from_min_size(pos2(left, top + 14.0), vec2(48.0, 48.0)), 0);
+            self.cover_in(ui, url.as_deref(), Rect::from_min_size(pos2(left, top + 10.0), vec2(34.0, 34.0)), 0);
         }
         let mut facts = format!("{} song{}", super::thousands(total), if total == 1 { "" } else { "s" });
         if loaded > 0 && loaded >= total {
@@ -170,35 +173,35 @@ impl App {
         }
 
         // Toolbar, from the right: filter, sort, Shuffle and Play.
-        let field = Rect::from_min_size(pos2(right - 150.0, top + 18.0), vec2(150.0, 26.0));
-        p.rect_filled(field, CornerRadius::same(3), sp::FIELD);
-        let inner = Rect::from_min_max(pos2(field.min.x + 12.0, field.min.y + 2.0), pos2(field.max.x - 26.0, field.max.y - 2.0));
+        let field = Rect::from_min_size(pos2(right - 120.0, top + 12.0), vec2(120.0, 22.0));
+        p.rect_filled(field, CornerRadius::same(2), sp::FIELD);
+        let inner = Rect::from_min_max(pos2(field.min.x + 8.0, field.min.y + 1.0), pos2(field.max.x - 20.0, field.max.y - 1.0));
         let edit = egui::TextEdit::singleline(&mut self.sp.playlist.filter)
             .id(Id::new("sp_playlist_filter"))
             .frame(egui::Frame::NONE)
-            .font(regular(12.5))
+            .font(regular(FS_SMALL))
             .text_color(sp::TEXT)
-            .hint_text(egui::RichText::new(if liked { "Filter songs" } else { "Filter playlist" }).color(sp::TEXT_TERTIARY))
+            .hint_text(egui::RichText::new(if liked { "Filter songs" } else { "Filter playlist" }).font(regular(10.0)).color(sp::TEXT_TERTIARY))
             .vertical_align(egui::Align::Center)
             .desired_width(inner.width());
         ui.put(inner, edit);
-        icons::paint(&p, Icon::Search, pos2(field.max.x - 16.0, field.center().y), 0.8, sp::ICON_DIM);
+        icons::paint(&p, Icon::Search, pos2(field.max.x - 11.0, field.center().y), 0.55, sp::ICON_DIM);
 
-        let sort_end = field.min.x - 18.0;
+        let sort_end = field.min.x - 12.0;
         let sort_label = self.sp.playlist.sort.label(liked);
-        let sw = text_width(&p, sort_label, regular(12.5));
-        let sort_rect = Rect::from_min_max(pos2(sort_end - sw - 4.0, top + 18.0), pos2(sort_end + 18.0, top + 44.0));
+        let sw = text_width(&p, sort_label, regular(FS_SMALL));
+        let sort_rect = Rect::from_min_max(pos2(sort_end - sw - 4.0, top + 12.0), pos2(sort_end + 14.0, top + 34.0));
         let sresp = ui.interact(sort_rect, Id::new("sp_playlist_sort"), Sense::click());
         hand(&sresp);
-        text_end(&p, sort_end, top + 35.5, sort_label, regular(12.5), sp::TEXT);
-        icons::paint(&p, Icon::ChevronDown, pos2(sort_end + 10.0, top + 31.0), 1.0, sp::TEXT_SECONDARY);
+        text_end(&p, sort_end, base(top + 12.0, 22.0, FS_SMALL), sort_label, regular(FS_SMALL), sp::TEXT);
+        icons::paint(&p, Icon::ChevronDown, pos2(sort_end + 8.0, top + 23.0), 0.75, sp::TEXT_SECONDARY);
         if sresp.clicked() {
             self.sp.playlist.sort_menu = !self.sp.playlist.sort_menu;
         }
 
-        let buttons_end = sort_end - 116.0;
-        let shuffle = Rect::from_min_size(pos2(buttons_end - 92.0, top + 17.0), vec2(84.0, 28.0));
-        let play = Rect::from_min_size(pos2(buttons_end - 162.0, top + 17.0), vec2(64.0, 28.0));
+        let buttons_end = sort_end - 82.0;
+        let shuffle = Rect::from_min_size(pos2(buttons_end - 60.0, top + 12.0), vec2(60.0, 22.0));
+        let play = Rect::from_min_size(pos2(buttons_end - 112.0, top + 12.0), vec2(46.0, 22.0));
         let can_play = loaded > 0;
         for (b, label, icon, shuffled) in [(play, "Play", Icon::Play, false), (shuffle, "Shuffle", Icon::Shuffle, true)] {
             let resp = ui.interact(b, Id::new(("sp_playlist_play", shuffled)), if can_play { Sense::click() } else { Sense::hover() });
@@ -207,34 +210,33 @@ impl App {
             }
             p.rect_filled(b, CornerRadius::same(2), if can_play && resp.hovered() { sp::TOGGLE_ON } else { sp::CHIP });
             let c = if can_play { sp::TEXT } else { sp::ICON_DISABLED };
-            icons::paint(&p, icon, pos2(b.min.x + 17.0, b.min.y + 14.0), 0.8, c);
-            text(&p, b.min.x + 32.0, b.min.y + 18.5, label, regular(12.5), c, b.width() - 34.0);
+            flat_face(&p, b, icon, label, c);
             if can_play && resp.clicked() {
                 self.sp_playlist_play(&key, &uri, liked, None, shuffled);
             }
         }
 
-        let title_x = left + 62.0;
-        let title_w = (play.min.x - 16.0 - title_x).max(40.0);
-        text(&p, title_x, top + 34.0, &name, regular(18.0), sp::TEXT, title_w);
-        text(&p, title_x, top + 54.0, &facts, regular(12.5), sp::TEXT_SECONDARY, title_w);
+        let title_x = left + 44.0;
+        let title_w = (play.min.x - 12.0 - title_x).max(40.0);
+        text(&p, title_x, top + 24.0, &name, regular(FS_PAGE), sp::TEXT, title_w);
+        text(&p, title_x, top + 38.0, &facts, regular(FS_SMALL), sp::TEXT_SECONDARY, title_w);
 
-        // Columns. In the mockup (an 895 wide page) Title, Artist and Album get 260, 160 and the
-        // rest; a wider page shares the extra width in the same proportions.
-        let num = left + COVER + 24.0;
-        let c_title = num + 28.0;
-        let col_time = right - 34.0;
-        let span = (col_time - 60.0 - c_title).max(300.0);
+        // Columns: Title, Artist and Album get 260, 160 and the rest of 661 parts of what's
+        // between the title column and the time (the shares the mockups have kept since slice 7).
+        let num = left + COVER + 16.0;
+        let c_title = num + 20.0;
+        let col_time = right - 24.0;
+        let span = (col_time - 40.0 - c_title).max(210.0);
         let c_artist = c_title + span * (260.0 / 661.0);
         let c_album = c_artist + span * (160.0 / 661.0);
         let cols = Cols { left, num, c_title, c_artist, c_album, col_time, right };
         let hy = top + HEADER_Y;
-        p.rect_filled(Rect::from_min_max(pos2(left, hy + 27.0), pos2(right, hy + 28.0)), CornerRadius::ZERO, sp::LINE);
-        text(&p, num, hy + 18.0, "#", regular(11.5), sp::TEXT_TERTIARY, 20.0);
-        text(&p, c_title, hy + 18.0, "Title", regular(11.5), sp::TEXT_TERTIARY, 100.0);
-        text(&p, c_artist, hy + 18.0, "Artist", regular(11.5), sp::TEXT_TERTIARY, 100.0);
-        text(&p, c_album, hy + 18.0, "Album", regular(11.5), sp::TEXT_TERTIARY, 100.0);
-        icons::paint(&p, Icon::Clock, pos2(col_time + 4.0, hy + 14.0), 0.75, sp::TEXT_TERTIARY);
+        p.rect_filled(Rect::from_min_max(pos2(left, hy + 19.0), pos2(right, hy + 20.0)), CornerRadius::ZERO, sp::LINE);
+        text(&p, num, hy + 13.0, "#", regular(FS_COL), sp::TEXT_TERTIARY, 20.0);
+        text(&p, c_title, hy + 13.0, "Title", regular(FS_COL), sp::TEXT_TERTIARY, 100.0);
+        text(&p, c_artist, hy + 13.0, "Artist", regular(FS_COL), sp::TEXT_TERTIARY, 100.0);
+        text(&p, c_album, hy + 13.0, "Album", regular(FS_COL), sp::TEXT_TERTIARY, 100.0);
+        icons::paint(&p, Icon::Clock, pos2(col_time + 2.0, hy + 10.0), 0.55, sp::TEXT_TERTIARY);
 
         let list_rect = Rect::from_min_max(pos2(rect.min.x, hy + HEADER_H), rect.max);
         self.sp_playlist_rows(ui, list_rect, &key, &uri, liked, &cols, (loaded, total, loading));
@@ -320,7 +322,7 @@ impl App {
         let mut retry = false;
         egui::ScrollArea::vertical().id_salt(("sp_playlist", key)).auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
             // Exactly the rows (a list that fits doesn't scroll), plus room for the Retry line.
-            ui.set_min_height(height + if partial { 48.0 } else { 0.0 });
+            ui.set_min_height(height + if partial { 34.0 } else { 0.0 });
             let origin = ui.max_rect().min;
             let dx = origin.x - list_rect.min.x;
             let x = |v: f32| v + dx;
@@ -350,7 +352,7 @@ impl App {
                 let y0 = origin.y + ry;
                 let inner = (n as f32 * ROW).max(COVER);
                 let Some((_, _, first_t)) = tracks.first() else { continue };
-                let cov = Rect::from_min_size(pos2(x(cols.left), y0 + PAD), vec2(COVER, COVER));
+                let cov = Rect::from_min_size(pos2(x(cols.left), y0 + PAD + (ROW - COVER) / 2.0), vec2(COVER, COVER));
                 self.cover_in(ui, first_t.cover(300), cov, 0);
                 let cresp = ui.interact(cov, Id::new(("sp_pl_cover", key, ri)), Sense::click());
                 hand(&cresp);
@@ -360,39 +362,39 @@ impl App {
                 let first_artists = first_t.artists_str();
                 let mut ty = y0 + PAD + (inner - n as f32 * ROW) / 2.0;
                 for (j, (pos, i, t)) in tracks.iter().enumerate() {
-                    let row = Rect::from_min_max(pos2(x(cols.num) - 8.0, ty), pos2(x(cols.right), ty + ROW));
+                    let row = Rect::from_min_max(pos2(x(cols.num) - 6.0, ty), pos2(x(cols.right), ty + ROW));
                     let resp = ui.interact(row, Id::new(("sp_pl_row", key, *i)), Sense::click());
                     let playing = now_uri.as_deref() == Some(t.uri.as_str());
                     let sel = selected.as_ref().is_some_and(|(_, si, su)| si == i && *su == t.uri) || self.sp.picks.has(&list, *pos);
-                    let band = Rect::from_min_max(pos2(row.min.x, ty + 2.0), pos2(row.max.x, ty + ROW - 2.0));
+                    let band = Rect::from_min_max(pos2(row.min.x, ty + 1.0), pos2(row.max.x, ty + ROW - 1.0));
                     if sel {
                         p.rect_filled(band, CornerRadius::same(2), if focus == Focus::Page { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE });
                     }
                     self.song_row_hover(ui, &p, row, band, sel, false);
                     let sel_text = sel && focus == Focus::Page;
                     let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
-                    let base = ty + 20.5;
+                    let base = base(ty, ROW, FS_ROW);
                     if playing {
-                        icons::paint(&p, Icon::Speaker, pos2(x(cols.num) + 4.0, ty + ROW / 2.0), 0.8, sp::accent_playing());
+                        icons::paint(&p, Icon::Speaker, pos2(x(cols.num) + 3.0, ty + ROW / 2.0), 0.6, sp::accent_playing());
                     } else {
-                        text(&p, x(cols.num), base, &(i + 1).to_string(), regular(12.0), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, 28.0);
+                        text(&p, x(cols.num), base, &(i + 1).to_string(), regular(FS_SMALL), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, 20.0);
                     }
                     let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
-                    text(&p, x(cols.c_title), base, &t.name, regular(13.5), title_c, cols.c_artist - cols.c_title - 16.0);
+                    text(&p, x(cols.c_title), base, &t.name, regular(FS_ROW), title_c, cols.c_artist - cols.c_title - 12.0);
                     // The artist and album once per run; a later song by someone else names them.
                     let artists = t.artists_str();
                     if j == 0 || artists != first_artists {
-                        text(&p, x(cols.c_artist), base, &artists, regular(12.5), second, cols.c_album - cols.c_artist - 16.0);
+                        text(&p, x(cols.c_artist), base, &artists, regular(FS_ROW), second, cols.c_album - cols.c_artist - 12.0);
                     }
                     if j == 0 {
-                        text(&p, x(cols.c_album), base, t.album_name(), regular(12.5), second, cols.col_time - cols.c_album - 60.0);
+                        text(&p, x(cols.c_album), base, t.album_name(), regular(FS_ROW), second, cols.col_time - cols.c_album - 40.0);
                     }
                     // Liked Songs are all liked: the heart only says something on a playlist.
                     if !liked && t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 34.0, ty + ROW / 2.0), 0.75, sp::accent_liked());
+                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 22.0, ty + ROW / 2.0), 0.6, sp::accent_liked());
                     }
                     let time_c = if playing { sp::accent_playing() } else { second };
-                    text_end(&p, x(cols.col_time) + 22.0, base, &clock(t.duration_ms), regular(12.5), time_c);
+                    text_end(&p, x(cols.col_time) + 16.0, base, &clock(t.duration_ms), regular(FS_ROW), time_c);
                     if let Some(click) = self.song_click(&resp) {
                         clicked = Some((*pos, *i, click));
                     }
@@ -410,15 +412,15 @@ impl App {
                 // Not here yet: quiet placeholders where the songs will be.
                 for k in 0..total.clamp(8, 16) {
                     let y = origin.y + PAD + k as f32 * ROW;
-                    p.rect_filled(Rect::from_min_size(pos2(x(cols.c_title), y + 12.0), vec2(120.0 + (k * 37 % 90) as f32, 9.0)), CornerRadius::same(3), sp::FIELD);
+                    p.rect_filled(Rect::from_min_size(pos2(x(cols.c_title), y + 9.0), vec2(84.0 + (k * 37 % 63) as f32, 6.0)), CornerRadius::same(2), sp::FIELD);
                 }
             } else if partial {
                 let msg = if loaded == 0 { "Couldn't load this playlist.".to_string() } else { format!("Showing {} of {}.", super::thousands(loaded), super::thousands(total)) };
-                let r = text(&p, x(cols.c_title), end_y + 28.0, &msg, regular(13.0), sp::TEXT_TERTIARY, 400.0);
+                let r = text(&p, x(cols.c_title), end_y + 20.0, &msg, regular(FS_ROW), sp::TEXT_TERTIARY, 400.0);
                 if self.list_retry_busy(key) {
-                    text(&p, r.max.x + 10.0, end_y + 28.0, "Retrying…", regular(13.0), sp::TEXT_TERTIARY, 120.0);
+                    text(&p, r.max.x + 7.0, end_y + 20.0, "Retrying…", regular(FS_ROW), sp::TEXT_TERTIARY, 120.0);
                 } else {
-                    let b = text(&p, r.max.x + 10.0, end_y + 28.0, "Retry", regular(13.0), sp::TEXT, 120.0);
+                    let b = text(&p, r.max.x + 7.0, end_y + 20.0, "Retry", regular(FS_ROW), sp::TEXT, 120.0);
                     let resp = ui.interact(b.expand(4.0), Id::new(("sp_pl_retry", key)), Sense::click());
                     hand(&resp);
                     retry = resp.clicked();
@@ -431,7 +433,7 @@ impl App {
                 } else {
                     "This playlist is empty."
                 };
-                text(&p, x(cols.c_title), origin.y + 28.0, msg, regular(13.0), sp::TEXT_TERTIARY, 400.0);
+                text(&p, x(cols.c_title), origin.y + 20.0, msg, regular(FS_ROW), sp::TEXT_TERTIARY, 400.0);
             }
         });
         if let Some(id) = open_album {
@@ -506,23 +508,21 @@ impl App {
 
     fn sp_playlist_sort_menu(&mut self, ui: &mut Ui, button: Rect, liked: bool) {
         let ctx = ui.ctx().clone();
-        let at = pos2(button.min.x, button.max.y + 4.0);
+        let at = pos2(button.min.x, button.max.y + 3.0);
         // The click on the button itself toggles the menu (it opened in this same frame).
         let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
         let options = [Sort::Custom, Sort::Title, Sort::Artist, Sort::Album, Sort::Duration];
         let mut pick = None;
+        // TopPlayer's menu metrics, as the song menu (18e).
+        let w = menu::menu_width(&ctx.layer_painter(egui::LayerId::background()), options.iter().map(|s| s.label(liked)));
         let area = egui::Area::new(Id::new("sp_playlist_sort_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(170.0, 30.0 * options.len() as f32 + 8.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(w, menu::ITEM * options.len() as f32 + 2.0 * menu::PAD), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
-            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
+            menu::popup(p, rect);
             for (i, s) in options.into_iter().enumerate() {
-                let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0 + 30.0 * i as f32), vec2(162.0, 30.0));
+                let row = Rect::from_min_size(pos2(rect.min.x + menu::PAD, rect.min.y + menu::PAD + menu::ITEM * i as f32), vec2(w - 2.0 * menu::PAD, menu::ITEM));
                 let resp = ui.interact(row, Id::new(("sp_playlist_sort_item", i)), Sense::click());
-                if resp.hovered() {
-                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                }
-                text(p, row.min.x + 14.0, row.min.y + 19.5, s.label(liked), regular(13.0), if s == self.sp.playlist.sort { sp::TEXT } else { sp::TEXT_SECONDARY }, 140.0);
+                menu::choice_row(p, row, s.label(liked), s == self.sp.playlist.sort, resp.hovered());
                 if resp.clicked() {
                     pick = Some(s);
                 }

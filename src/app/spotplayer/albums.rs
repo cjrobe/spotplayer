@@ -8,7 +8,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{App, Page, PlayTarget};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, semibold, text, text_end, text_width, Focus, MenuPlay, RowAct};
+use super::{base, clock, hand, menu, regular, semibold, text, text_end, text_width, Focus, MenuPlay, RowAct, FS_COL, FS_PAGE, FS_ROW, FS_SMALL, PAD};
 use crate::api::Req;
 use crate::model::{Album, Track};
 
@@ -58,20 +58,30 @@ pub struct AlbumsState {
     order_key: (Sort, String, usize, String),
 }
 
-const COVER: f32 = 150.0;
+/// The band's sleeve (88 since 18e; the release page's is 150).
+const COVER: f32 = 88.0;
 /// Albums per request: the most `/albums?ids=` takes.
 const BATCH: usize = 20;
 /// A batch that never answered stops blocking the next one after this long.
 const BATCH_STALE: std::time::Duration = std::time::Duration::from_secs(10);
-const ROW: f32 = 28.0;
-const TOOLBAR: f32 = 52.0;
-const HEADER: f32 = 28.0;
-const LIST_ROW: f32 = 44.0;
+pub(super) const ROW: f32 = 20.0;
+/// A page's toolbar row: the title, then its 22-tall controls.
+pub(super) const TOOLBAR: f32 = 36.0;
+/// The column heading under it (9 point, a line at its foot).
+pub(super) const HEADER: f32 = 20.0;
+const LIST_ROW: f32 = 32.0;
+/// The toolbar's controls: 22 tall, 7 down the row.
+pub(super) const CTL_H: f32 = 22.0;
+pub(super) const CTL_Y: f32 = 7.0;
+/// Facts under a band's sleeve: one line every 14.
+const FACT_LINE: f32 = 14.0;
+/// The gap a separator line sits in, above the next band.
+const BAND_SEP: f32 = 6.0;
 
 /// A band's height for `n` songs beside a `cover`-sized sleeve: the song rows, or the cover and
-/// its three lines, whichever is taller, plus the gap to the next band (mockups 01 and 04).
+/// room for four lines of facts, whichever is taller, plus the gap to the next band (01, 04).
 pub(super) fn band_height(n: usize, cover: f32) -> f32 {
-    (n as f32 * ROW + 28.0).max(18.0 + cover + 80.0) + 14.0
+    (8.0 + n as f32 * ROW + 10.0).max(12.0 + cover + 16.0 + 4.0 * FACT_LINE - 3.0) + 10.0
 }
 
 /// Whose selection a band's songs belong to: the Albums page's, the artist page's or the
@@ -111,49 +121,49 @@ impl App {
         self.request_once("albums", Req::SavedAlbums);
         self.sp_albums_order();
         let p = ui.painter().clone();
-        let left = rect.min.x + 24.0;
-        let right = rect.max.x - 24.0;
+        let left = rect.min.x + PAD;
+        let right = rect.max.x - PAD;
         let top = rect.min.y;
 
         // Toolbar: title and count; sort, view, filter.
-        let title = text(&p, left, top + 32.0, "Albums", regular(18.0), sp::TEXT, 200.0);
-        text(&p, title.max.x + 14.0, top + 32.0, &format!("{} saved", super::thousands(self.saved_albums.len())), regular(12.5), sp::TEXT_SECONDARY, 160.0);
-        let field = Rect::from_min_size(pos2(right - 150.0, top + 13.0), vec2(150.0, 26.0));
-        p.rect_filled(field, CornerRadius::same(3), sp::FIELD);
-        let inner = Rect::from_min_max(pos2(field.min.x + 10.0, field.min.y + 2.0), pos2(field.max.x - 26.0, field.max.y - 2.0));
+        let title = text(&p, left, top + 23.0, "Albums", regular(FS_PAGE), sp::TEXT, 200.0);
+        text(&p, title.max.x + 10.0, top + 23.0, &format!("{} saved", super::thousands(self.saved_albums.len())), regular(FS_SMALL), sp::TEXT_SECONDARY, 160.0);
+        let field = Rect::from_min_size(pos2(right - 120.0, top + CTL_Y), vec2(120.0, CTL_H));
+        p.rect_filled(field, CornerRadius::same(2), sp::FIELD);
+        let inner = Rect::from_min_max(pos2(field.min.x + 8.0, field.min.y + 1.0), pos2(field.max.x - 20.0, field.max.y - 1.0));
         let edit = egui::TextEdit::singleline(&mut self.sp.albums.filter)
             .id(Id::new("sp_albums_filter"))
             .frame(egui::Frame::NONE)
-            .font(regular(12.5))
+            .font(regular(FS_SMALL))
             .text_color(sp::TEXT)
-            .hint_text(egui::RichText::new("Filter albums").color(sp::TEXT_TERTIARY))
+            .hint_text(egui::RichText::new("Filter albums").font(regular(10.0)).color(sp::TEXT_TERTIARY))
             .vertical_align(egui::Align::Center)
             .desired_width(inner.width());
         ui.put(inner, edit);
-        icons::paint(&p, Icon::Search, pos2(field.max.x - 16.0, field.center().y), 0.8, sp::ICON_DIM);
+        icons::paint(&p, Icon::Search, pos2(field.max.x - 11.0, field.center().y), 0.55, sp::ICON_DIM);
 
-        let group = Rect::from_min_size(pos2(field.min.x - 16.0 - 84.0, top + 13.0), vec2(84.0, 26.0));
-        p.rect_filled(group, CornerRadius::same(3), sp::FIELD);
+        let group = Rect::from_min_size(pos2(field.min.x - 10.0 - 66.0, top + CTL_Y), vec2(66.0, CTL_H));
+        p.rect_filled(group, CornerRadius::same(2), sp::FIELD);
         for (i, (view, icon)) in [(View::Rows, Icon::Rows), (View::List, Icon::List), (View::Grid, Icon::Grid)].into_iter().enumerate() {
-            let cell = Rect::from_min_size(pos2(group.min.x + 28.0 * i as f32, group.min.y), vec2(28.0, 26.0));
+            let cell = Rect::from_min_size(pos2(group.min.x + 22.0 * i as f32, group.min.y), vec2(22.0, CTL_H));
             let on = self.sp.albums.view == view;
             let resp = ui.interact(cell, Id::new(("sp_albums_view", i)), Sense::click());
             hand(&resp);
             if on {
-                p.rect_filled(cell, CornerRadius::same(3), sp::TOGGLE_ON);
+                p.rect_filled(cell, CornerRadius::same(2), sp::TOGGLE_ON);
             }
-            icons::paint(&p, icon, cell.center(), if icon == Icon::Grid { 0.75 } else { 0.8 }, if on || resp.hovered() { sp::TEXT } else { sp::ICON_DIM });
+            icons::paint(&p, icon, cell.center(), if icon == Icon::Grid { 0.55 } else { 0.6 }, if on || resp.hovered() { sp::TEXT } else { sp::ICON_DIM });
             if resp.clicked() {
                 self.sp.albums.view = view;
             }
         }
         let sort_label = self.sp.albums.sort.label();
-        let sw = text_width(&p, sort_label, regular(12.5));
-        let sort_rect = Rect::from_min_max(pos2(group.min.x - 20.0 - sw - 16.0, top + 13.0), pos2(group.min.x - 12.0, top + 39.0));
+        let sw = text_width(&p, sort_label, regular(FS_SMALL));
+        let sort_rect = Rect::from_min_max(pos2(group.min.x - 18.0 - sw - 6.0, top + CTL_Y), pos2(group.min.x - 4.0, top + CTL_Y + CTL_H));
         let sresp = ui.interact(sort_rect, Id::new("sp_albums_sort"), Sense::click());
         hand(&sresp);
-        text_end(&p, sort_rect.max.x - 16.0, top + 30.5, sort_label, regular(12.5), sp::TEXT);
-        icons::paint(&p, Icon::ChevronDown, pos2(sort_rect.max.x - 6.0, top + 26.0), 1.0, sp::TEXT_SECONDARY);
+        text_end(&p, group.min.x - 18.0, base(top + CTL_Y, CTL_H, FS_SMALL), sort_label, regular(FS_SMALL), sp::TEXT);
+        icons::paint(&p, Icon::ChevronDown, pos2(group.min.x - 10.0, top + CTL_Y + CTL_H / 2.0), 0.75, sp::TEXT_SECONDARY);
         if sresp.clicked() {
             self.sp.albums.sort_menu = !self.sp.albums.sort_menu;
         }
@@ -196,23 +206,21 @@ impl App {
 
     fn sp_albums_sort_menu(&mut self, ui: &mut Ui, button: Rect) {
         let ctx = ui.ctx().clone();
-        let at = pos2(button.min.x, button.max.y + 4.0);
+        let at = pos2(button.min.x, button.max.y + 3.0);
         // The click on the button itself toggles the menu (it opened in this same frame).
         let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
         let options = [Sort::Recent, Sort::Name, Sort::Artist, Sort::Year];
         let mut pick = None;
+        // TopPlayer's menu metrics, as the song menu (18e).
+        let w = menu::menu_width(&ctx.layer_painter(egui::LayerId::background()), options.iter().map(|s| s.label()));
         let area = egui::Area::new(Id::new("sp_albums_sort_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(170.0, 30.0 * options.len() as f32 + 8.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(w, menu::ITEM * options.len() as f32 + 2.0 * menu::PAD), Sense::hover());
             let p = ui.painter();
-            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
-            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
+            menu::popup(p, rect);
             for (i, s) in options.into_iter().enumerate() {
-                let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0 + 30.0 * i as f32), vec2(162.0, 30.0));
+                let row = Rect::from_min_size(pos2(rect.min.x + menu::PAD, rect.min.y + menu::PAD + menu::ITEM * i as f32), vec2(w - 2.0 * menu::PAD, menu::ITEM));
                 let resp = ui.interact(row, Id::new(("sp_albums_sort_item", i)), Sense::click());
-                if resp.hovered() {
-                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                }
-                text(p, row.min.x + 14.0, row.min.y + 19.5, s.label(), regular(13.0), if s == self.sp.albums.sort { sp::TEXT } else { sp::TEXT_SECONDARY }, 140.0);
+                menu::choice_row(p, row, s.label(), s == self.sp.albums.sort, resp.hovered());
                 if resp.clicked() {
                     pick = Some(s);
                 }
@@ -230,16 +238,12 @@ impl App {
 
     fn sp_albums_rows(&mut self, ui: &mut Ui, body: Rect) {
         let p = ui.painter().clone();
-        let left = body.min.x + 24.0;
-        let right = body.max.x - 24.0;
-        let lx = left + COVER + 24.0;
-        let col_time = right - 34.0;
+        let left = body.min.x + PAD;
+        let right = body.max.x - PAD;
+        let lx = left + COVER + 16.0;
         // Column header.
         let hy = body.min.y;
-        p.rect_filled(Rect::from_min_max(pos2(left, hy + 27.0), pos2(right, hy + 28.0)), CornerRadius::ZERO, sp::LINE);
-        text(&p, lx + 6.0, hy + 18.0, "#", regular(11.5), sp::TEXT_TERTIARY, 20.0);
-        text(&p, lx + 34.0, hy + 18.0, "Title", regular(11.5), sp::TEXT_TERTIARY, 100.0);
-        icons::paint(&p, Icon::Clock, pos2(col_time + 4.0, hy + 14.0), 0.75, sp::TEXT_TERTIARY);
+        column_header(&p, left, right, hy, lx);
 
         let order = self.sp.albums.order.clone();
         let counts: Vec<usize> = order.iter().map(|&i| self.sp_album_song_count(&self.saved_albums[i])).collect();
@@ -274,7 +278,7 @@ impl App {
             self.sp_request_albums(missing);
             if order.is_empty() {
                 let msg = if self.saved_albums.is_empty() { "No saved albums yet." } else { "No albums match." };
-                text(ui.painter(), origin.x + 24.0, origin.y + 40.0, msg, regular(13.0), sp::TEXT_TERTIARY, 300.0);
+                text(ui.painter(), origin.x + PAD, origin.y + 28.0, msg, regular(FS_ROW), sp::TEXT_TERTIARY, 300.0);
             }
         });
     }
@@ -321,7 +325,7 @@ impl App {
         let tracks: Vec<Track> = full.as_ref().and_then(|a| a.tracks.as_ref()).map(|t| t.items.clone()).unwrap_or_default();
         let n = tracks.len().max(album.total_tracks.unwrap_or(0) as usize);
         let x = at.x;
-        let cov = Rect::from_min_size(pos2(x + left, at.y + 18.0), vec2(cover_size, cover_size));
+        let cov = Rect::from_min_size(pos2(x + left, at.y + 12.0), vec2(cover_size, cover_size));
         self.cover_in(ui, album.cover(640), cov, 0);
         // The cover opens the release page (on that page it's already open).
         if style.facts != BandFacts::Release {
@@ -336,47 +340,47 @@ impl App {
         let minutes: u32 = tracks.iter().map(|t| t.duration_ms).sum::<u32>() / 60_000;
         match style.facts {
             BandFacts::Albums => {
-                let mut my = cov.max.y + 24.0;
-                text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
-                my += 19.0;
-                text(&p, x + left, my, &album.artists_str(), regular(13.0), sp::TEXT_SECONDARY, cover_size + 20.0);
-                my += 19.0;
-                let facts = match (album.year(), tracks.is_empty()) {
-                    ("", true) => format!("{n} songs"),
-                    ("", false) => format!("{n} songs, {minutes} min"),
-                    (y, true) => format!("{y}  ·  {n} songs"),
-                    (y, false) => format!("{y}  ·  {n} songs, {minutes} min"),
-                };
-                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+                // At an 88 sleeve the year and the length take a line each (18e).
+                let mut my = cov.max.y + 16.0;
+                text(&p, x + left, my, &album.name, semibold(FS_ROW), sp::TEXT, cover_size + 8.0);
+                my += FACT_LINE;
+                text(&p, x + left, my, &album.artists_str(), regular(FS_ROW), sp::TEXT_SECONDARY, cover_size + 8.0);
+                my += FACT_LINE;
+                if !album.year().is_empty() {
+                    text(&p, x + left, my, album.year(), regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
+                    my += FACT_LINE;
+                }
+                let facts = if tracks.is_empty() { format!("{n} songs") } else { format!("{n} songs, {minutes} min") };
+                text(&p, x + left, my, &facts, regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
             }
             BandFacts::Artist => {
                 // The year, then the songs, on lines of their own (mockup 04).
-                let mut my = cov.max.y + 24.0;
-                text(&p, x + left, my, &album.name, semibold(14.5), sp::TEXT, cover_size);
-                my += 19.0;
+                let mut my = cov.max.y + 16.0;
+                text(&p, x + left, my, &album.name, semibold(FS_ROW), sp::TEXT, cover_size + 8.0);
+                my += FACT_LINE;
                 if !album.year().is_empty() {
-                    text(&p, x + left, my, album.year(), regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
-                    my += 19.0;
+                    text(&p, x + left, my, album.year(), regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
+                    my += FACT_LINE;
                 }
                 let facts = if tracks.is_empty() { format!("{n} songs") } else { format!("{n} songs, {minutes} min") };
-                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 20.0);
+                text(&p, x + left, my, &facts, regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
             }
             BandFacts::Release => {
                 // The title is the page's: the artist, type and date, songs and length, genres (21).
-                let mut my = cov.max.y + 26.0;
-                text(&p, x + left, my, &album.artists_str(), regular(13.5), sp::TEXT, cover_size + 10.0);
-                my += 21.0;
+                let mut my = cov.max.y + 18.0;
+                text(&p, x + left, my, &album.artists_str(), regular(FS_ROW), sp::TEXT, cover_size + 8.0);
+                my += 16.0;
                 let date = release_date_words(album.release_date.as_deref());
                 let kind = release_kind(album);
-                let line = if date.is_empty() { kind.to_string() } else { format!("{kind} · {date}") };
-                text(&p, x + left, my, &line, regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
-                my += 18.0;
+                let line = if date.is_empty() { kind.to_string() } else { format!("{kind}  ·  {date}") };
+                text(&p, x + left, my, &line, regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
+                my += FACT_LINE;
                 let songs = if n == 1 { "1 song".to_string() } else { format!("{n} songs") };
                 let facts = if tracks.is_empty() { songs } else { format!("{songs}, {minutes} min") };
-                text(&p, x + left, my, &facts, regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
-                my += 18.0;
+                text(&p, x + left, my, &facts, regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
+                my += FACT_LINE;
                 if !album.genres.is_empty() {
-                    text(&p, x + left, my, &genres_words(&album.genres), regular(12.0), sp::TEXT_TERTIARY, cover_size + 10.0);
+                    text(&p, x + left, my, &genres_words(&album.genres), regular(FS_ROW), sp::TEXT_TERTIARY, cover_size + 8.0);
                 }
             }
         }
@@ -384,9 +388,9 @@ impl App {
         // Songs.
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let focus = self.sp.focus;
-        let col_time = x + right - 34.0;
+        let col_time = x + right - 24.0;
         let album_artists: Vec<Option<String>> = album.artists.iter().map(|a| a.id.clone()).collect();
-        let mut ty = at.y + 14.0;
+        let mut ty = at.y + 8.0;
         // The band's songs as one list for the selection of several (18d).
         let list = format!("band:{}:{}", match style.owner { BandOwner::Albums => "albums", BandOwner::Artist => "artist", BandOwner::Release => "release" }, album.id);
         for (i, t) in tracks.iter().enumerate() {
@@ -399,25 +403,26 @@ impl App {
             }
             self.song_row_hover(ui, &p, row, row, selected, false);
             let sel_text = selected && focus == Focus::Page;
+            let by = base(ty, ROW, FS_ROW);
             if playing {
-                icons::paint(&p, Icon::Speaker, pos2(row.min.x + 10.0, ty + ROW / 2.0), 0.8, sp::accent_playing());
+                icons::paint(&p, Icon::Speaker, pos2(row.min.x + 8.0, ty + ROW / 2.0), 0.6, sp::accent_playing());
             } else {
-                text(&p, row.min.x + 6.0, ty + 18.5, &(i + 1).to_string(), regular(12.0), sp::TEXT_TERTIARY, 26.0);
+                text(&p, row.min.x + 4.0, by, &(i + 1).to_string(), regular(FS_SMALL), sp::TEXT_TERTIARY, 20.0);
             }
             let title_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
             // Other artists on the song: "with …", gray, after the title (which then drops its own
             // "(feat. …)", so the name isn't said twice).
             let others: Vec<&str> = t.artists.iter().filter(|a| !album_artists.contains(&a.id)).map(|a| a.name.as_str()).collect();
             let title = if others.is_empty() { t.name.as_str() } else { without_feat(&t.name) };
-            let name = text(&p, row.min.x + 34.0, ty + 18.5, title, regular(13.5), title_c, col_time - row.min.x - 120.0);
+            let name = text(&p, row.min.x + 26.0, by, title, regular(FS_ROW), title_c, col_time - row.min.x - 84.0);
             if !others.is_empty() {
-                text(&p, name.max.x + 8.0, ty + 18.5, &format!("with {}", others.join(", ")), regular(12.5), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, (col_time - 60.0 - name.max.x).max(0.0));
+                text(&p, name.max.x + 8.0, by, &format!("with {}", others.join(", ")), regular(FS_ROW), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, (col_time - 40.0 - name.max.x).max(0.0));
             }
             if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                icons::paint(&p, Icon::Heart, pos2(col_time - 34.0, ty + ROW / 2.0), 0.75, sp::accent_liked());
+                icons::paint(&p, Icon::Heart, pos2(col_time - 22.0, ty + ROW / 2.0), 0.6, sp::accent_liked());
             }
             let time_c = if playing { sp::accent_playing() } else if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
-            text_end(&p, col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), time_c);
+            text_end(&p, col_time + 16.0, by, &clock(t.duration_ms), regular(FS_ROW), time_c);
             if let Some(click) = self.song_click(&resp) {
                 let target = PlayTarget::Context { uri: album.uri.clone(), track_uri: Some(t.uri.clone()), index: Some(i as u32), shuffle: self.player.shuffle };
                 let all: Vec<String> = tracks.iter().map(|t| t.uri.clone()).collect();
@@ -446,13 +451,13 @@ impl App {
         if tracks.is_empty() {
             // Not here yet: quiet placeholders where the songs will be.
             for k in 0..n.min(30) {
-                let y = at.y + 14.0 + k as f32 * ROW;
-                p.rect_filled(Rect::from_min_size(pos2(x + lx + 34.0, y + 10.0), vec2(120.0 + (k * 37 % 90) as f32, 9.0)), CornerRadius::same(3), sp::FIELD);
+                let y = at.y + 8.0 + k as f32 * ROW;
+                p.rect_filled(Rect::from_min_size(pos2(x + lx + 26.0, y + 7.0), vec2(84.0 + (k * 37 % 63) as f32, 6.0)), CornerRadius::same(2), sp::FIELD);
             }
         }
         if separator {
             let h = band_height(n, cover_size);
-            p.rect_filled(Rect::from_min_max(pos2(x + left, at.y + h - 9.0), pos2(x + right, at.y + h - 8.0)), CornerRadius::ZERO, sp::LINE);
+            p.rect_filled(Rect::from_min_max(pos2(x + left, at.y + h - BAND_SEP), pos2(x + right, at.y + h - BAND_SEP + 1.0)), CornerRadius::ZERO, sp::LINE);
         }
     }
 
@@ -484,7 +489,7 @@ impl App {
 
     fn sp_albums_list(&mut self, ui: &mut Ui, body: Rect) {
         let order = self.sp.albums.order.clone();
-        let left = 24.0;
+        let left = PAD;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
         child.set_clip_rect(body);
         egui::ScrollArea::vertical().id_salt("sp_albums_list").auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
@@ -501,12 +506,12 @@ impl App {
                 if resp.hovered() {
                     p.rect_filled(row, CornerRadius::same(2), sp::SURFACE_CELL);
                 }
-                self.cover_in(ui, a.cover(128), Rect::from_min_size(pos2(row.min.x, row.min.y + 4.0), vec2(36.0, 36.0)), 0);
-                text(&p, row.min.x + 50.0, row.min.y + 19.0, &a.name, semibold(13.5), sp::TEXT, row.width() * 0.45);
-                text(&p, row.min.x + 50.0, row.min.y + 36.0, &a.artists_str(), regular(12.0), sp::TEXT_SECONDARY, row.width() * 0.45);
-                text(&p, row.min.x + row.width() * 0.62, row.min.y + 27.0, a.year(), regular(12.5), sp::TEXT_TERTIARY, 60.0);
+                self.cover_in(ui, a.cover(128), Rect::from_min_size(pos2(row.min.x, row.min.y + 4.0), vec2(24.0, 24.0)), 0);
+                text(&p, row.min.x + 35.0, row.min.y + 13.5, &a.name, semibold(FS_ROW), sp::TEXT, row.width() * 0.45);
+                text(&p, row.min.x + 35.0, row.min.y + 26.0, &a.artists_str(), regular(FS_SMALL), sp::TEXT_SECONDARY, row.width() * 0.45);
+                text(&p, row.min.x + row.width() * 0.62, base(row.min.y, LIST_ROW, FS_ROW), a.year(), regular(FS_ROW), sp::TEXT_TERTIARY, 60.0);
                 if let Some(n) = a.total_tracks {
-                    text_end(&p, row.max.x - 12.0, row.min.y + 27.0, &format!("{n} songs"), regular(12.5), sp::TEXT_TERTIARY);
+                    text_end(&p, row.max.x - 8.0, base(row.min.y, LIST_ROW, FS_ROW), &format!("{n} songs"), regular(FS_ROW), sp::TEXT_TERTIARY);
                 }
                 hand(&resp);
                 if resp.double_clicked() {
@@ -517,6 +522,15 @@ impl App {
             }
         });
     }
+}
+
+/// A band list's column heading: "#" and Title over the songs, the clock over the times, a line
+/// at its foot (20 tall, 9 point; 01, 04, 21).
+pub(super) fn column_header(p: &egui::Painter, left: f32, right: f32, hy: f32, lx: f32) {
+    p.rect_filled(Rect::from_min_max(pos2(left, hy + HEADER - 1.0), pos2(right, hy + HEADER)), CornerRadius::ZERO, sp::LINE);
+    text(p, lx + 4.0, hy + 13.0, "#", regular(FS_COL), sp::TEXT_TERTIARY, 20.0);
+    text(p, lx + 26.0, hy + 13.0, "Title", regular(FS_COL), sp::TEXT_TERTIARY, 100.0);
+    icons::paint(p, Icon::Clock, pos2(right - 14.0, hy + 10.0), 0.55, sp::TEXT_TERTIARY);
 }
 
 /// What kind of release it is, in a word: Album, Single, EP, Compilation.

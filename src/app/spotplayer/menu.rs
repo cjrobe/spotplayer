@@ -16,17 +16,61 @@ use egui::{pos2, vec2, CornerRadius, Id, Pos2, Rect, Sense, Stroke};
 use super::super::theme::sp;
 use super::super::{Action, App, Page, PlayTarget};
 use super::icons::{self, Icon};
-use super::{regular, text, RowClick};
+use super::{regular, text, text_width, RowClick};
 use crate::api::Req;
 use crate::model::Track;
 
-const W: f32 = 220.0;
-const SUB_W: f32 = 236.0;
-const FOLDER_W: f32 = 180.0;
-const ITEM: f32 = 30.0;
-const SEP: f32 = 9.0;
-const PAD: f32 = 4.0;
-const FIND_H: f32 = 40.0;
+// Every popup menu (this one, the app menu, the sort menus) on TopPlayer's metrics (`popup.py`,
+// design units × 0.4, 18e): 61-unit rows, 7-unit separators, 30-unit (12 point) text starting 67
+// units in, its baseline 43 units down the row; as wide as its widest label plus 26.8 before it
+// and 40 after.
+pub(super) const ITEM: f32 = 24.4;
+pub(super) const SEP: f32 = 2.8;
+pub(super) const PAD: f32 = 3.0;
+pub(super) const TEXT_X: f32 = 26.8;
+pub(super) const BASE: f32 = 17.2;
+pub(super) const FS: f32 = 12.0;
+/// Add to playlist's Find a playlist strip (a 20-tall field).
+const FIND_H: f32 = 30.0;
+/// The submenu is at least this wide, so Find a playlist has room.
+const SUB_MIN_W: f32 = 168.0;
+
+/// A menu's width for these labels (TopPlayer's: the widest plus 26.8 before and 40 after).
+pub(super) fn menu_width<'a>(p: &egui::Painter, labels: impl IntoIterator<Item = &'a str>) -> f32 {
+    let widest = labels.into_iter().map(|l| text_width(p, l, regular(FS))).fold(0.0, f32::max);
+    (TEXT_X + widest + 40.0).round()
+}
+
+/// One menu row: the hover band, an icon in the left column, the label, a chevron for a submenu.
+pub(super) fn menu_row(p: &egui::Painter, row: Rect, label: &str, icon: Option<Icon>, sub: bool, on: bool) {
+    if on {
+        p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
+    }
+    let ink = if on { sp::SELECTION_TEXT } else { sp::TEXT };
+    if let Some(icon) = icon {
+        icons::paint(p, icon, pos2(row.min.x + 11.0, row.center().y), 0.55, if on { sp::SELECTION_TEXT } else { sp::MENU_ICON });
+    }
+    let x = row.min.x - PAD + TEXT_X;
+    text(p, x, row.min.y + BASE, label, regular(FS), ink, row.max.x - x - 14.0);
+    if sub {
+        icons::paint(p, Icon::ChevronRight, pos2(row.max.x - 9.0, row.center().y), 0.85, if on { sp::SELECTION_TEXT } else { sp::TEXT_SECONDARY });
+    }
+}
+
+/// A sort menu's row (Albums', the Artists index's): no icon, the current choice (and the hovered
+/// row) in the text color, the others in the secondary gray.
+pub(super) fn choice_row(p: &egui::Painter, row: Rect, label: &str, current: bool, on: bool) {
+    if on {
+        p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
+    }
+    let x = row.min.x - PAD + TEXT_X;
+    text(p, x, row.min.y + BASE, label, regular(FS), if current || on { sp::TEXT } else { sp::TEXT_SECONDARY }, row.max.x - x - 8.0);
+}
+
+/// A separator line, from the text column to near the menu's right edge.
+fn menu_sep(p: &egui::Painter, menu: Rect, yy: f32) {
+    p.rect_filled(Rect::from_min_size(pos2(menu.min.x + TEXT_X - 2.0, yy + 1.0), vec2(menu.width() - TEXT_X - 6.0, 1.0)), CornerRadius::ZERO, sp::MENU_LINE);
+}
 
 /// Several songs selected in one list. `list` names the list (a band, a playlist, the queue…) and
 /// `rows` holds the selected rows by their place in it, with their songs' uris. A plain click
@@ -270,11 +314,13 @@ impl App {
         let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let screen = ctx.content_rect();
         let items = self.sp_menu_items(&m);
+        let measure = ctx.layer_painter(egui::LayerId::background());
+        let w = menu_width(&measure, items.iter().flatten().map(|(_, l, _)| *l));
         let h = PAD * 2.0 + items.iter().map(|i| if i.is_some() { ITEM } else { SEP }).sum::<f32>();
         // Below and right of the pointer, moved in to stay on screen.
-        let x = (m.at.x + 2.0).min(screen.max.x - W - 4.0);
+        let x = (m.at.x + 2.0).min(screen.max.x - w - 4.0);
         let y = if m.at.y + 2.0 + h > screen.max.y - 4.0 { (m.at.y - h).max(screen.min.y + 4.0) } else { m.at.y + 2.0 };
-        let rect = Rect::from_min_size(pos2(x, y), vec2(W, h));
+        let rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
         let mut chosen: Option<Item> = None;
         let mut sub_row: Option<Rect> = None;
         let mut popups = vec![rect];
@@ -285,11 +331,11 @@ impl App {
             let mut yy = rect.min.y + PAD;
             for it in &items {
                 let Some((item, label, icon)) = *it else {
-                    p.rect_filled(Rect::from_min_size(pos2(rect.min.x + 36.0, yy + 4.0), vec2(W - 46.0, 1.0)), CornerRadius::ZERO, sp::MENU_LINE);
+                    menu_sep(p, rect, yy);
                     yy += SEP;
                     continue;
                 };
-                let row = Rect::from_min_size(pos2(rect.min.x + PAD, yy), vec2(W - 2.0 * PAD, ITEM));
+                let row = Rect::from_min_size(pos2(rect.min.x + PAD, yy), vec2(w - 2.0 * PAD, ITEM));
                 let resp = ui.interact(row, Id::new(("sp_track_menu_item", label)), Sense::click());
                 if item == Item::AddTo {
                     sub_row = Some(row);
@@ -301,17 +347,7 @@ impl App {
                     m.folder = None;
                 }
                 let on = resp.hovered() || (item == Item::AddTo && m.sub);
-                if on {
-                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                }
-                let ink = if on { sp::SELECTION_TEXT } else { sp::TEXT };
-                if let Some(icon) = icon {
-                    icons::paint(p, icon, pos2(row.min.x + 16.0, row.center().y), 0.7, if on { sp::SELECTION_TEXT } else { sp::MENU_ICON });
-                }
-                text(p, row.min.x + 34.0, row.min.y + 19.5, label, regular(13.0), ink, W - 60.0);
-                if item == Item::AddTo {
-                    icons::paint(p, Icon::ChevronRight, pos2(row.max.x - 12.0, row.center().y), 1.0, if on { sp::SELECTION_TEXT } else { sp::TEXT_SECONDARY });
-                }
+                menu_row(p, row, label, icon, item == Item::AddTo, on);
                 if resp.clicked() && item != Item::AddTo {
                     chosen = Some(item);
                 }
@@ -325,46 +361,39 @@ impl App {
         if let (true, Some(row)) = (m.sub, sub_row) {
             let (folders, loose) = self.sp_menu_playlists(&m.find);
             let n = 1 + folders.len() + loose.len();
+            let sub_w = menu_width(&measure, std::iter::once("New playlist…").chain(folders.iter().map(|f| f.1.as_str())).chain(loose.iter().map(|l| l.1.as_str()))).max(SUB_MIN_W);
             let sh = FIND_H + PAD * 2.0 + ITEM * n as f32 + SEP;
-            let sx = if rect.max.x - PAD + SUB_W < screen.max.x { rect.max.x - PAD } else { rect.min.x - SUB_W + PAD };
+            let sx = if rect.max.x - PAD + sub_w < screen.max.x { rect.max.x - PAD } else { rect.min.x - sub_w + PAD };
             let sy = (row.min.y - PAD).min(screen.max.y - sh - 4.0).max(screen.min.y + 4.0);
-            let srect = Rect::from_min_size(pos2(sx, sy), vec2(SUB_W, sh));
+            let srect = Rect::from_min_size(pos2(sx, sy), vec2(sub_w, sh));
             popups.push(srect);
             let mut folder_row: Option<(Rect, Vec<(String, String)>)> = None;
             egui::Area::new(Id::new("sp_track_menu_sub")).order(egui::Order::Foreground).fixed_pos(srect.min).show(ctx, |ui| {
                 let _ = ui.allocate_exact_size(srect.size(), Sense::hover());
                 let p = ui.painter().clone();
                 popup(&p, srect);
-                let field = Rect::from_min_size(pos2(srect.min.x + 8.0, srect.min.y + 7.0), vec2(SUB_W - 16.0, 26.0));
-                p.rect_filled(field, CornerRadius::same(3), sp::MENU_FIELD);
-                icons::paint(&p, Icon::Search, pos2(field.max.x - 16.0, field.center().y), 0.75, sp::ICON_DIM);
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(vec2(10.0, 4.0))));
+                let field = Rect::from_min_size(pos2(srect.min.x + 6.0, srect.min.y + 5.0), vec2(sub_w - 12.0, 20.0));
+                p.rect_filled(field, CornerRadius::same(2), sp::MENU_FIELD);
+                icons::paint(&p, Icon::Search, pos2(field.max.x - 11.0, field.center().y), 0.55, sp::ICON_DIM);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(vec2(7.0, 3.0))));
                 let edit = child.add(
                     egui::TextEdit::singleline(&mut m.find)
                         .id(Id::new("sp_track_menu_find"))
                         .frame(egui::Frame::NONE)
-                        .hint_text(egui::RichText::new("Find a playlist").color(sp::TEXT_TERTIARY))
-                        .font(regular(12.5))
+                        .hint_text(egui::RichText::new("Find a playlist").font(regular(10.0)).color(sp::TEXT_TERTIARY))
+                        .font(regular(10.0))
                         .text_color(sp::TEXT)
-                        .desired_width(field.width() - 40.0),
+                        .desired_width(field.width() - 28.0),
                 );
                 if edit.changed() {
                     m.folder = None;
                 }
                 let yy = std::cell::Cell::new(srect.min.y + FIND_H + PAD);
                 let entry = |ui: &mut egui::Ui, key: &str, label: &str, icon: Icon, folder: bool, open: bool| -> (egui::Response, Rect) {
-                    let row = Rect::from_min_size(pos2(srect.min.x + PAD, yy.get()), vec2(SUB_W - 2.0 * PAD, ITEM));
+                    let row = Rect::from_min_size(pos2(srect.min.x + PAD, yy.get()), vec2(sub_w - 2.0 * PAD, ITEM));
                     let resp = ui.interact(row, Id::new(("sp_track_menu_pl", key)), Sense::click());
                     let on = resp.hovered() || open;
-                    if on {
-                        p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                    }
-                    let ink = if on { sp::SELECTION_TEXT } else { sp::TEXT };
-                    icons::paint(&p, icon, pos2(row.min.x + 16.0, row.center().y), 0.7, if on { sp::SELECTION_TEXT } else { sp::MENU_ICON });
-                    text(&p, row.min.x + 34.0, row.min.y + 19.5, label, regular(13.0), ink, SUB_W - 64.0);
-                    if folder {
-                        icons::paint(&p, Icon::ChevronRight, pos2(row.max.x - 12.0, row.center().y), 1.0, if on { sp::SELECTION_TEXT } else { sp::TEXT_SECONDARY });
-                    }
+                    menu_row(&p, row, label, Some(icon), folder, on);
                     yy.set(yy.get() + ITEM);
                     (resp, row)
                 };
@@ -375,7 +404,7 @@ impl App {
                 if r.clicked() {
                     new_playlist = true;
                 }
-                p.rect_filled(Rect::from_min_size(pos2(srect.min.x + 36.0, yy.get() + 4.0), vec2(SUB_W - 46.0, 1.0)), CornerRadius::ZERO, sp::MENU_LINE);
+                menu_sep(&p, srect, yy.get());
                 yy.set(yy.get() + SEP);
                 for (fid, name, inside) in &folders {
                     let open = m.folder.as_deref() == Some(fid.as_str());
@@ -400,23 +429,19 @@ impl App {
             // A folder's playlists, beside it.
             if let Some((row, inside)) = folder_row {
                 let fh = PAD * 2.0 + ITEM * inside.len() as f32;
-                let fx = if srect.max.x - PAD + FOLDER_W < screen.max.x { srect.max.x - PAD } else { srect.min.x - FOLDER_W + PAD };
+                let folder_w = menu_width(&measure, inside.iter().map(|i| i.1.as_str()));
+                let fx = if srect.max.x - PAD + folder_w < screen.max.x { srect.max.x - PAD } else { srect.min.x - folder_w + PAD };
                 let fy = (row.min.y - PAD).min(screen.max.y - fh - 4.0);
-                let frect = Rect::from_min_size(pos2(fx, fy), vec2(FOLDER_W, fh));
+                let frect = Rect::from_min_size(pos2(fx, fy), vec2(folder_w, fh));
                 popups.push(frect);
                 egui::Area::new(Id::new("sp_track_menu_folder")).order(egui::Order::Foreground).fixed_pos(frect.min).show(ctx, |ui| {
                     let _ = ui.allocate_exact_size(frect.size(), Sense::hover());
                     let p = ui.painter();
                     popup(p, frect);
                     for (k, (id, name)) in inside.iter().enumerate() {
-                        let row = Rect::from_min_size(pos2(frect.min.x + PAD, frect.min.y + PAD + ITEM * k as f32), vec2(FOLDER_W - 2.0 * PAD, ITEM));
+                        let row = Rect::from_min_size(pos2(frect.min.x + PAD, frect.min.y + PAD + ITEM * k as f32), vec2(folder_w - 2.0 * PAD, ITEM));
                         let resp = ui.interact(row, Id::new(("sp_track_menu_folder_pl", id)), Sense::click());
-                        if resp.hovered() {
-                            p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
-                        }
-                        let on = resp.hovered();
-                        icons::paint(p, Icon::Playlist, pos2(row.min.x + 16.0, row.center().y), 0.7, if on { sp::SELECTION_TEXT } else { sp::MENU_ICON });
-                        text(p, row.min.x + 34.0, row.min.y + 19.5, name, regular(13.0), if on { sp::SELECTION_TEXT } else { sp::TEXT }, FOLDER_W - 44.0);
+                        menu_row(p, row, name, Some(Icon::Playlist), false, resp.hovered());
                         if resp.clicked() {
                             add_to = Some((id.clone(), name.clone()));
                         }
@@ -502,7 +527,7 @@ impl App {
 }
 
 /// A popup's face, edge and shadow, as the other menus.
-fn popup(p: &egui::Painter, r: Rect) {
+pub(super) fn popup(p: &egui::Painter, r: Rect) {
     for (n, c) in sp::POPUP_SHADOW.iter().enumerate() {
         let k = 4.0 - n as f32;
         p.rect_filled(r.translate(vec2(0.0, 2.0)).expand(k), CornerRadius::same(4), *c);

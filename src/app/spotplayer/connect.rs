@@ -34,13 +34,13 @@ impl App {
         }
         let p = ui.painter().clone();
         let cx = rect.center().x;
-        let mut y = rect.min.y + (rect.height() * 0.36).max(96.0);
+        let mut y = rect.min.y + (rect.height() * 0.36).max(67.0);
         let waiting = self.web_busy;
         let line = if waiting { "Waiting for Spotify in your browser…" } else { "Your Spotify library isn't connected." };
-        let font = regular(14.0);
+        let font = regular(super::FS_ROW);
         let w = text_width(&p, line, font.clone());
-        text(&p, cx - w / 2.0, y, line, font, sp::TEXT_SECONDARY, rect.width() - 48.0);
-        y += 22.0;
+        text(&p, cx - w / 2.0, y, line, font, sp::TEXT_SECONDARY, rect.width() - 32.0);
+        y += 16.0;
 
         // Connect, or Cancel while a sign-in waits. Your own app's sign-in can't be canceled
         // from here (it holds its own browser wait), so it shows only the line.
@@ -50,30 +50,30 @@ impl App {
             (true, false) => None,
         };
         if let Some(label) = button {
-            let bw = text_width(&p, label, regular(13.0)) + 32.0;
-            let b = Rect::from_min_size(pos2(cx - bw / 2.0, y), vec2(bw, 30.0));
+            let bw = text_width(&p, label, regular(super::FS_SMALL)) + 20.0;
+            let b = Rect::from_min_size(pos2(cx - bw / 2.0, y), vec2(bw, 22.0));
             let resp = ui.interact(b, Id::new("sp_library_connect"), Sense::click());
             hand(&resp);
-            p.rect_filled(b, CornerRadius::same(3), if resp.hovered() { sp::MENU_HOVER } else { sp::CHIP });
-            text(&p, b.min.x + 16.0, b.min.y + 19.5, label, regular(13.0), sp::TEXT, bw);
+            p.rect_filled(b, CornerRadius::same(2), if resp.hovered() { sp::MENU_HOVER } else { sp::CHIP });
+            text(&p, b.min.x + 10.0, super::base(b.min.y, 22.0, super::FS_SMALL), label, regular(super::FS_SMALL), sp::TEXT, bw);
             if resp.clicked() {
                 if waiting { self.cancel_web_chain() } else { self.connect_library() }
             }
-            y += 30.0;
+            y += 22.0;
         }
 
         // The fallback when Connect with Spotify fails: Settings, Account, Your own developer app.
         let link = "Use your own developer app";
-        let font = regular(12.5);
+        let font = regular(super::FS_SMALL);
         let lw = text_width(&p, link, font.clone());
-        let base = y + 28.0;
-        let hit = Rect::from_min_max(pos2(cx - lw / 2.0 - 4.0, base - 15.0), pos2(cx + lw / 2.0 + 4.0, base + 5.0));
+        let base = y + 20.0;
+        let hit = Rect::from_min_max(pos2(cx - lw / 2.0 - 3.0, base - 11.0), pos2(cx + lw / 2.0 + 3.0, base + 4.0));
         let resp = ui.interact(hit, Id::new("sp_library_dev_app"), Sense::click());
         hand(&resp);
         let color = if resp.hovered() { sp::TEXT } else { sp::TEXT_TERTIARY };
         let r = text(&p, cx - lw / 2.0, base, link, font, color, lw + 1.0);
         if resp.hovered() {
-            p.line_segment([pos2(r.min.x, base + 2.5), pos2(r.max.x, base + 2.5)], egui::Stroke::new(1.0, color));
+            p.line_segment([pos2(r.min.x, base + 2.0), pos2(r.max.x, base + 2.0)], egui::Stroke::new(1.0, color));
         }
         if resp.clicked() {
             self.draft = self.settings.clone();
