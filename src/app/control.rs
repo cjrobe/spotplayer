@@ -256,6 +256,15 @@ impl App {
             },
             // SpotPlayer: scroll the artist page to `y` (logical points from its top) on the next
             // frame, for the mockup comparisons.
+            // 18g: the release page scrolled to `y` (past its end, to its end), for 56.
+            "release_scroll" => match n(cmd, "y") {
+                Some(y) => {
+                    self.sp.release.scroll_to = Some(y as f32);
+                    ctx.request_repaint();
+                    ok()
+                }
+                None => err("missing y"),
+            },
             "artist_scroll" => match n(cmd, "y") {
                 Some(y) => {
                     self.sp.artists.scroll_to = Some(y as f32);
@@ -1927,6 +1936,8 @@ impl App {
             "sp_side_menu": self.sp_side_menu_state(),
             "sp_confirm": self.sp.confirm.as_ref().map(|c| format!("{c:?}")),
             "list_cover": self.settings.list_cover,
+            // 18g: the release page's bar pinned (the header's buttons scrolled away).
+            "release_sticky": self.sp.release.sticky,
             "picks": {"list": self.sp.picks.list, "rows": self.sp.picks.rows.keys().collect::<Vec<_>>()},
             "playlists_collapsed": self.settings.playlists_collapsed,
             "accent": self.settings.accent,

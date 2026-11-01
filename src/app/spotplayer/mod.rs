@@ -118,6 +118,8 @@ pub struct State {
     pub search: search::SearchState,
     /// (album id, track index) of the selected song on the release page.
     pub release_selected: Option<(String, usize)>,
+    /// 18g: the release page's strip of other saved albums, its pinned bar, scripted scrolls.
+    pub release: release::ReleaseState,
     pub scrub: transport::Scrub,
     /// 18d: the songs selected with Ctrl- and Shift-click, and the song menu.
     pub picks: menu::Picks,

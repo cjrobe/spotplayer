@@ -2547,13 +2547,25 @@ impl Client {
 
     /// Álbum completo (con pistas) por los metadatos internos.
     fn album_via_librespot(&self, id: &str) -> Result<Album, String> {
-        let session = self.session()?;
-        let uri = SpotifyUri::from_uri(&format!("spotify:album:{id}")).map_err(|e| e.to_string())?;
-        let a = self
-            .block(TIMEOUT_ITEM, librespot_metadata::Album::get(&session, &uri))
-            .map_err(|e| tr!("álbum: {}", e))?;
+        let (a, date, precision) = self.album_meta(id)?;
         let ids: Vec<String> = a.discs.iter().flat_map(|d| d.tracks.iter()).filter_map(|u| u.to_id().ok()).collect();
-        let tracks = self.tracks_by_ids(&ids)?;
+        let mut tracks = self.tracks_by_ids(&ids)?;
+        // SpotPlayer (18g): the disc each song is on, from the album's own discs (a song's own
+        // metadata says it too, but the album's layout is what the release page heads).
+        let disc_of: std::collections::HashMap<String, u32> = a
+            .discs
+            .iter()
+            .enumerate()
+            .flat_map(|(k, d)| {
+                let n = if d.number > 0 { d.number as u32 } else { k as u32 + 1 };
+                d.tracks.iter().filter_map(move |u| u.to_id().ok().map(|id| (id, n)))
+            })
+            .collect();
+        for t in tracks.iter_mut() {
+            if let Some(n) = t.id.as_ref().and_then(|id| disc_of.get(id)) {
+                t.disc_number = Some(*n);
+            }
+        }
         let total = tracks.len() as u32;
         Ok(Album {
             // Los externos los completa quien llama, sin retrasar la página.
@@ -2571,19 +2583,49 @@ impl Client {
                     uri: ar.id.to_uri().ok(),
                 })
                 .collect(),
-            release_date: Some(format!("{:04}", a.date.as_utc().year())),
+            release_date: Some(date),
+            release_date_precision: Some(precision.to_string()),
             total_tracks: Some(total),
             album_type: Some(
                 match a.album_type {
                     librespot_metadata::album::AlbumType::SINGLE => "single",
                     librespot_metadata::album::AlbumType::COMPILATION => "compilation",
+                    librespot_metadata::album::AlbumType::EP => "ep",
                     _ => "album",
                 }
                 .to_string(),
             ),
+            label: Some(a.label.trim().to_string()).filter(|l| !l.is_empty()),
+            copyrights: copyrights_from_meta(&a),
             tracks: Some(Paging { items: tracks, next: None, total }),
             added_at: None,
         })
+    }
+
+    /// SpotPlayer (18g): an album's internal metadata, with its release date as far as the
+    /// metadata really gives it. librespot pads a missing month or day to 1, so the raw message
+    /// is read for which date fields are there: "2019-03-08" with "day", "2019-03" with "month",
+    /// "2019" with "year". The same single request `Album::get` makes.
+    fn album_meta(&self, id: &str) -> Result<(librespot_metadata::Album, String, &'static str), String> {
+        use protobuf::Message;
+        let session = self.session()?;
+        let uri = SpotifyUri::from_uri(&format!("spotify:album:{id}")).map_err(|e| e.to_string())?;
+        let bytes = self
+            .block(TIMEOUT_ITEM, librespot_metadata::Album::request(&session, &uri))
+            .map_err(|e| tr!("álbum: {}", e))?;
+        let msg = librespot_protocol::metadata::Album::parse_from_bytes(&bytes).map_err(|e| tr!("álbum: {}", e))?;
+        let a = librespot_metadata::Album::parse(&msg, &uri).map_err(|e| tr!("álbum: {}", e))?;
+        let d = msg.date.get_or_default();
+        let (date, precision) = meta_date(d.year(), d.has_month().then(|| d.month()), d.has_day().then(|| d.day()));
+        Ok((a, date, precision))
+    }
+
+    /// SpotPlayer (18g): the record label, for an album the Web API sent without one (Spotify
+    /// took `label` out of Development Mode's album object in February 2026). One metadata
+    /// request, made once per album fetch; nothing if it fails.
+    fn album_label_via_librespot(&self, id: &str) -> Option<(Option<String>, Vec<Copyright>)> {
+        let (a, _, _) = self.album_meta(id).map_err(|e| log::info!("sello del álbum {id}: {e}")).ok()?;
+        Some((Some(a.label.trim().to_string()).filter(|l| !l.is_empty()), copyrights_from_meta(&a)))
     }
 
     /// Metadatos de una playlist por librespot (nombre, descripción, portada, tamaño).
@@ -2607,6 +2649,32 @@ impl Client {
                 out
             })
             .collect()
+    }
+}
+
+/// SpotPlayer (18g): an album's ℗ and © lines from its metadata, as the Web API gives them.
+fn copyrights_from_meta(a: &librespot_metadata::Album) -> Vec<Copyright> {
+    a.copyrights
+        .iter()
+        .filter(|c| !c.text.trim().is_empty())
+        .map(|c| Copyright {
+            text: c.text.trim().to_string(),
+            kind: match c.copyright_type {
+                librespot_metadata::copyright::CopyrightType::P => "P",
+                _ => "C",
+            }
+            .to_string(),
+        })
+        .collect()
+}
+
+/// SpotPlayer (18g): a metadata date as text, only as precise as its fields: ("2019-03-08",
+/// "day"), ("2019-03", "month") or ("2019", "year"). A month or day out of range counts as absent.
+pub(crate) fn meta_date(year: i32, month: Option<i32>, day: Option<i32>) -> (String, &'static str) {
+    match (month.filter(|m| (1..=12).contains(m)), day.filter(|d| (1..=31).contains(d))) {
+        (Some(m), Some(d)) => (format!("{year:04}-{m:02}-{d:02}"), "day"),
+        (Some(m), None) => (format!("{year:04}-{m:02}"), "month"),
+        _ => (format!("{year:04}"), "year"),
     }
 }
 
@@ -3852,6 +3920,16 @@ impl Client {
                         p.items.extend(page.items);
                         next = page.next;
                         n += 1;
+                    }
+                }
+                // SpotPlayer (18g): Development Mode's album has no `label` since February 2026;
+                // the internal metadata has it (and the P/C lines, should those be missing too).
+                if album.label.is_none() {
+                    if let Some((label, copyrights)) = self.album_label_via_librespot(id) {
+                        album.label = label;
+                        if album.copyrights.is_empty() {
+                            album.copyrights = copyrights;
+                        }
                     }
                 }
                 if album.genres.is_empty() {
@@ -5134,6 +5212,7 @@ fn track_from_meta(t: librespot_metadata::Track) -> Track {
         }),
         is_local: false,
         track_number: Some(t.number.max(0) as u32),
+        disc_number: (t.disc_number > 0).then_some(t.disc_number as u32),
         // Solo lo que seguro no puede sonar: sin ficheros ni otra edición que los tenga, o aún sin
         // publicar. Es un aviso (la fila se ve apagada), nunca impide pulsarla: las reglas de país
         // y catálogo las aplica el reproductor, que es quien de verdad sabe.
@@ -5677,6 +5756,33 @@ fn like_error(e: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 18g: a metadata date is only as precise as the fields it carries (librespot pads the rest
+    /// to 1, so "January 1" never stands in for a date nobody gave).
+    #[test]
+    fn metadata_dates_keep_their_precision() {
+        assert_eq!(meta_date(2019, Some(3), Some(8)), ("2019-03-08".to_string(), "day"));
+        assert_eq!(meta_date(2022, Some(6), None), ("2022-06".to_string(), "month"));
+        assert_eq!(meta_date(2016, None, None), ("2016".to_string(), "year"));
+        assert_eq!(meta_date(2016, None, Some(4)), ("2016".to_string(), "year"));
+        assert_eq!(meta_date(2016, Some(0), Some(0)), ("2016".to_string(), "year"));
+    }
+
+    /// 18g: the Web API's album object brings `copyrights`, `release_date_precision` and the
+    /// songs' `disc_number` into the model as they are.
+    #[test]
+    fn web_api_album_fields() {
+        let a: Album = serde_json::from_str(
+            r#"{"id":"x","name":"X","release_date":"1981","release_date_precision":"year",
+                "copyrights":[{"text":"(P) 1981 Label","type":"P"}],
+                "tracks":{"items":[{"name":"a","disc_number":2,"track_number":1}],"total":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(a.release_date_precision.as_deref(), Some("year"));
+        assert_eq!(a.copyrights, vec![Copyright { text: "(P) 1981 Label".into(), kind: "P".into() }]);
+        assert_eq!(a.tracks.unwrap().items[0].disc_number, Some(2));
+        assert!(a.label.is_none());
+    }
 
     /// Lo que abre una página por el protocolo interno no espera detrás de la Web API limitada;
     /// las lecturas y escrituras de la Web API siguen en los hilos comunes.

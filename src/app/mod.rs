@@ -9202,6 +9202,7 @@ pub fn track_from_now(np: &NowPlaying) -> Track {
         }),
         is_local: false,
         track_number: None,
+        disc_number: None,
         is_playable: None,
         kind: Some("track".into()),
         added_by: None,
@@ -9320,6 +9321,19 @@ impl App {
         if a.genres.is_empty() {
             if let Some(old) = self.albums.get(&id).filter(|o| !o.genres.is_empty()) {
                 a.genres = old.genres.clone();
+            }
+        }
+        // SpotPlayer (18g): a copy that came without the label, the P/C lines or a known date
+        // precision (a request whose label lookup failed) keeps what an earlier copy had.
+        if let Some(old) = self.albums.get(&id) {
+            if a.label.is_none() {
+                a.label = old.label.clone();
+            }
+            if a.copyrights.is_empty() {
+                a.copyrights = old.copyrights.clone();
+            }
+            if a.release_date_precision.is_none() && old.release_date == a.release_date {
+                a.release_date_precision = old.release_date_precision.clone();
             }
         }
         self.save_album(&a);

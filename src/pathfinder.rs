@@ -860,6 +860,7 @@ fn track(d: &Value) -> Option<Track> {
         album,
         is_local: false,
         track_number: None,
+        disc_number: None,
         is_playable: d["playability"]["playable"].as_bool(),
         kind: Some("track".to_string()),
         added_by: None,

@@ -191,6 +191,11 @@ struct CAlbum {
     kind: String,
     cover: String,
     tracks: Vec<String>,
+    /// 18g: the record label and the P and C lines (the release page's footer, 55-58).
+    #[serde(default)]
+    record_label: Option<String>,
+    #[serde(default)]
+    copyrights: Vec<Copyright>,
 }
 
 #[derive(Deserialize)]
@@ -201,6 +206,9 @@ struct CTrack {
     artist_ids: Vec<String>,
     duration_ms: u32,
     track_number: u32,
+    /// 18g: the disc it's on, for a release of several (Live at Harbor Hall, 56).
+    #[serde(default)]
+    disc_number: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -295,6 +303,7 @@ impl World {
                     artists: t.artist_ids.iter().map(|id| artist_ref(id)).collect(),
                     album: Some(album_ref(album)),
                     track_number: Some(t.track_number),
+                    disc_number: t.disc_number,
                     is_playable: Some(true),
                     kind: Some("track".into()),
                     ..Default::default()
@@ -316,6 +325,14 @@ impl World {
                     release_date: r.release_date,
                     total_tracks: r.total_tracks,
                     album_type: r.album_type,
+                    // As precise as the catalog's date: "2019-03-08" is a day, "2021" a year.
+                    release_date_precision: a
+                        .released
+                        .as_deref()
+                        .map(|d| ["year", "month", "day"][d.split('-').count().clamp(1, 3) - 1].to_string())
+                        .or(Some("year".into())),
+                    label: a.record_label.clone(),
+                    copyrights: a.copyrights.clone(),
                     genres: a.genres.clone(),
                     tracks: Some(Paging { total: items.len() as u32, items, next: None }),
                     ..Default::default()

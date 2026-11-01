@@ -114,6 +114,10 @@ pub struct Track {
     pub is_local: bool,
     #[serde(default)]
     pub track_number: Option<u32>,
+    /// Which disc of its release (the Web API's `disc_number`; librespot's album discs). SpotPlayer
+    /// heads a release of several discs with "Disc N" (18g).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc_number: Option<u32>,
     #[serde(default)]
     pub is_playable: Option<bool>,
     #[serde(default, rename = "type")]
@@ -353,15 +357,37 @@ pub struct Album {
     pub genres: Vec<String>,
     #[serde(default)]
     pub release_date: Option<String>,
+    /// How much of `release_date` is real: "day", "month" or "year" (the Web API says; the
+    /// librespot path works it out from which date fields the metadata carries). `None` when
+    /// nobody said, as for a release known only from a list: its date may be padded to January 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_date_precision: Option<String>,
     #[serde(default)]
     pub total_tracks: Option<u32>,
     #[serde(default)]
     pub album_type: Option<String>,
+    /// The record label (librespot's metadata; Spotify took it out of Development Mode's Web API
+    /// in February 2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The ℗ and © lines (18g's release page footer).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copyrights: Vec<Copyright>,
     #[serde(default)]
     pub tracks: Option<Paging<Track>>,
     /// When a saved album was saved (SpotPlayer's Artists sort, Recently added).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_at: Option<String>,
+}
+
+/// A release's copyright line: `kind` "P" (the sound recording, ℗) or "C" (©), as the Web API
+/// gives it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Copyright {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
 }
 
 impl Album {
@@ -541,6 +567,7 @@ impl Episode {
             }),
             is_local: false,
             track_number: None,
+            disc_number: None,
             is_playable: None,
             kind: Some("episode".to_string()),
             added_by: None,
