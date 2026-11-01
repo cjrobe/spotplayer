@@ -16,6 +16,7 @@ mod artists;
 mod connect;
 mod dock;
 pub mod icons;
+mod notices;
 mod playlist;
 mod release;
 mod search;
@@ -30,6 +31,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, FontId, Frame, Id, Pai
 use super::theme::{self, sp};
 use super::{App, Page, LIKED};
 use icons::Icon;
+pub(super) use notices::status_left;
 
 pub const TITLE_H: f32 = 40.0;
 pub const SIDEBAR_W: f32 = 210.0;
@@ -265,6 +267,7 @@ impl App {
                 rect
             })
             .inner;
+        self.sp_notices(ui.ctx(), page);
         self.sp_search_dropdown(ui.ctx());
         self.sp_app_menu(ui.ctx());
         self.sp_window_edges(ui.ctx());

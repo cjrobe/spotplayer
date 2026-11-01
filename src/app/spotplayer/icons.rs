@@ -51,6 +51,8 @@ pub enum Icon {
     Info,
     /// The check in a settings checkbox and beside a dropdown's chosen option.
     Tick,
+    /// Notices (35): a triangle with its mark, in the text color.
+    Warning,
 }
 
 /// Paints `icon` centered at `c`, `s` times its mockup size, in `color`.
@@ -247,6 +249,12 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(0.0, -0.8), (0.0, 4.6)], 1.7);
         }
         Icon::Tick => line(&[(-4.5, 0.2), (-1.5, 3.2), (4.5, -3.2)], 1.8),
+        Icon::Warning => {
+            let pts = [(0.0, -8.0), (8.5, 7.0), (-8.5, 7.0)];
+            p.add(Shape::closed_line(pts.iter().map(|&(x, y)| at(x, y)).collect(), Stroke::new(1.6 * s, color)));
+            line(&[(0.0, -2.5), (0.0, 2.0)], 1.7);
+            dot(0.0, 4.6, 1.0);
+        }
     }
 }
 

@@ -1374,6 +1374,40 @@ impl App {
                 self.status = None;
                 ok()
             }
+            // SpotPlayer's notices (slice 17), for fake mode: a status line (`error` for one that
+            // went wrong), as the app's own `status` and `status_err` set it.
+            "notice" => match s(cmd, "text") {
+                Some(text) if b(cmd, "error", false) => {
+                    self.status_err(text.to_string());
+                    ok()
+                }
+                Some(text) => {
+                    self.status(text.to_string());
+                    ok()
+                }
+                None => err("falta text"),
+            },
+            // The playback error of `kind` for the song playing, with Nanofy's own text (or
+            // `text`); `on: false` takes it away.
+            "playback_error" => {
+                use super::player_bar::{self as pb, PlaybackError, PlaybackErrorKind as K};
+                if !b(cmd, "on", true) {
+                    self.playback_error = None;
+                    return ok();
+                }
+                let name = self.player.now.as_ref().map(|n| n.name.clone());
+                let (kind, text) = match s(cmd, "kind").unwrap_or("stalled") {
+                    "stalled" => (K::Stalled, pb::stalled_text(self.player.position())),
+                    "stuck" => (K::Stuck, pb::stuck_text(name.as_deref())),
+                    "failed" => (K::Failed, pb::failed_text(name.as_deref())),
+                    "cascade" => (K::Cascade, crate::i18n::t(pb::CASCADE_TEXT).to_string()),
+                    "no_output" => (K::NoOutput, crate::i18n::t(pb::NO_OUTPUT_TEXT).to_string()),
+                    "not_premium" => (K::NotPremium, crate::i18n::t(pb::NOT_PREMIUM_TEXT).to_string()),
+                    other => return err(format!("unknown kind: {other}")),
+                };
+                self.playback_error = Some(PlaybackError::new(kind, s(cmd, "text").map(str::to_string).unwrap_or(text)));
+                ok()
+            }
             "login" => {
                 self.login();
                 ok()

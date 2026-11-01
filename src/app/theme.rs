@@ -178,6 +178,10 @@ pub mod sp {
     pub const SLIDER_FILL: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);
     /// The disc behind the profile's initials.
     pub const AVATAR: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+
+    // --- Notices
+    /// A waiting spinner's ring (its turning part is `TEXT_SECONDARY`).
+    pub const SPINNER_TRACK: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
 }
 
 #[derive(Clone, Copy)]

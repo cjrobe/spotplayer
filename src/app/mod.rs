@@ -6509,11 +6509,12 @@ impl App {
             r.show(now, &mut self.status);
             ctx.request_repaint_after(r.next_check(now));
         }
+        // SpotPlayer: one repaint when it's due to go (the notice doesn't count down), not one a
+        // second while it shows.
         if let Some((_, at, _)) = &self.status {
-            if at.elapsed() > Duration::from_secs(8) {
-                self.status = None;
-            } else {
-                ctx.request_repaint_after(Duration::from_secs(1));
+            match spotplayer::status_left(*at, Instant::now()) {
+                None => self.status = None,
+                Some(left) => ctx.request_repaint_after(left),
             }
         }
         self.frame_ms = ctx
@@ -9040,8 +9041,8 @@ impl crate::shell::UiApp for App {
         if let (Some(SideTab::Lyrics), Some(c)) = (self.side, content) {
             self.lyrics_float(&ctx, c);
         }
-        // Encima de la barra del reproductor (no en el miniplayer, que es solo la barra).
-        self.playback_error_banner(&ctx);
+        // SpotPlayer: el aviso de reproducción, los de estado y los de actualización los dibuja el
+        // marco nuevo (`spotplayer/notices.rs`).
         self.overlays(&ctx);
         self.apply_actions(&ctx);
         self.tick_warm(&ctx);

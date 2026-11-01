@@ -200,7 +200,7 @@ Ya estaban descargadas,They were already downloaded
 Descargando 1 canción…,Downloading 1 song…
 Descargando {} canciones…,Downloading {} songs…
 Hay una versión nueva: {},There's a new version: {}
-Nanofy {} está lista,Nanofy {} is ready
+Nanofy {} está lista,SpotPlayer {} is ready
 Estás al día ({}),You're up to date ({})
 "Hay una versión nueva ({}), pero aún se está publicando; vuelve a mirar en unos minutos","There's a new version ({}), but it's still being published; check again in a few minutes"
 En este sistema la actualización se instala a mano: descarga el zip,On this system the update is installed by hand: download the zip
@@ -390,7 +390,7 @@ Omitir esta versión,Skip this version
 No volver a avisar de esta versión,Don't notify me about this version again
 No se pudo actualizar,Couldn't update
 Cerrar,Close
-Nanofy se actualizó a la {},Nanofy was updated to {}
+Nanofy se actualizó a la {},SpotPlayer was updated to {}
 Ver novedades,See what's new
 Novedades de Nanofy {},What's new in Nanofy {}
 Ver en GitHub,View on GitHub
@@ -463,10 +463,10 @@ Puedes seguir escuchando mientras tanto.,You can keep listening in the meantime.
 Preparando la actualización…,Preparing the update…
 Estás en una Jam: al reiniciar saldrás de ella.,You're in a Jam: restarting will make you leave it.
 Reiniciar igualmente,Restart anyway
-Reinicia para usar la versión nueva. La música seguirá donde estaba.,Restart to use the new version. The music will pick up where it was.
+Reinicia para usar la versión nueva. La música seguirá donde estaba.,Restart to use the new version. The music picks up where it left off.
 Reiniciar,Restart
 Más tarde,Later
-"Si no, se instalará sola la próxima vez que abras Nanofy.","Otherwise, it will install itself the next time you open Nanofy."
+"Si no, se instalará sola la próxima vez que abras Nanofy.",Otherwise it installs the next time you open SpotPlayer.
 Descargar a mano,Download manually
 Tienes la {}. {},You have {}. {}
 Tienes la {}. Se descarga en segundos y solo tendrás que reiniciar.,You have {}. It downloads in seconds and you'll only have to restart.

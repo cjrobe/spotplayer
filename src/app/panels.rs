@@ -20,8 +20,12 @@ impl App {
         self.song_more_panel(ctx);
         self.add_panel(ctx);
         self.notes_window(ctx);
-        self.update_window(ctx);
-        self.updated_toast_window(ctx);
+        // SpotPlayer: the update card, the toast and the failed update are drawn by the new frame
+        // (`spotplayer/notices.rs`); the miniplayer, which has no page, keeps Nanofy's.
+        if self.miniplayer {
+            self.update_window(ctx);
+            self.updated_toast_window(ctx);
+        }
     }
 
     /// Aviso flotante de la actualización (arriba a la derecha, sobre el contenido): el de la
