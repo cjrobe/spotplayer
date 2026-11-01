@@ -4063,7 +4063,7 @@ impl Client {
             }
             Req::Recent => Ok(Resp::Recent(
                 self.get_json::<Paging<PlayHistory>>(&format!(
-                    "{BASE}/me/player/recently-played?limit=30"
+                    "{BASE}/me/player/recently-played?limit=50"
                 ))?
                 .items
                 .into_iter()

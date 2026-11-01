@@ -105,6 +105,24 @@ fn world() -> &'static World {
     WORLD.get().expect("fake mode isn't on")
 }
 
+/// The catalog's play history as (song, when it played in seconds since 1970): its days and times
+/// of day taken from today, here, so TODAY and YESTERDAY stay true whenever it runs.
+pub fn history() -> Vec<(Track, u64)> {
+    use chrono::{Local, NaiveTime, TimeZone};
+    let Some(w) = WORLD.get() else { return Vec::new() };
+    let today = Local::now().date_naive();
+    w.history
+        .iter()
+        .filter_map(|h| {
+            let t = w.track(&h.track_id)?;
+            let time = NaiveTime::parse_from_str(&h.time, "%H:%M").ok()?;
+            let day = today - chrono::Days::new(u64::from(h.days_ago));
+            let at = Local.from_local_datetime(&day.and_time(time)).earliest()?;
+            Some((t, at.timestamp().max(0) as u64))
+        })
+        .collect()
+}
+
 /// The bytes of a fixture picture, for `fake:` URLs.
 pub fn image(url: &str) -> Option<Vec<u8>> {
     let rel = url.strip_prefix(SCHEME)?;
@@ -123,6 +141,20 @@ struct Catalog {
     liked: Vec<CLiked>,
     playlists: Vec<CPlaylist>,
     now_playing: CNow,
+    /// What played on this computer: logged at launch when the play log is empty (`history`).
+    #[serde(default)]
+    history: Vec<CPlayed>,
+    /// Synced words by track id: (start in ms, words; an empty line is a stanza break).
+    #[serde(default)]
+    lyrics: HashMap<String, Vec<(u32, String)>>,
+}
+
+#[derive(Deserialize)]
+struct CPlayed {
+    track_id: String,
+    days_ago: u32,
+    /// "21:38", local time.
+    time: String,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +246,8 @@ struct World {
     folders: Vec<Folder>,
     start: CNow,
     sim: Mutex<Sim>,
+    history: Vec<CPlayed>,
+    lyrics: HashMap<String, Lyrics>,
 }
 
 fn image_at(path: &str, size: u32) -> Image {
@@ -463,6 +497,15 @@ impl World {
             folders,
             start: c.now_playing,
             sim: Mutex::new(Sim::default()),
+            history: c.history,
+            lyrics: c
+                .lyrics
+                .into_iter()
+                .map(|(id, lines)| {
+                    let lines = lines.into_iter().map(|(start_ms, words)| LyricLine { start_ms, words, ..Default::default() }).collect();
+                    (id.clone(), Lyrics { track_id: id, sync_type: "LINE_SYNCED".into(), lines, provider: "SpotPlayer sample".into() })
+                })
+                .collect(),
         })
     }
 
@@ -999,7 +1042,7 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
         Req::SavedShows => Resp::SavedShows(Vec::new()),
         Req::SavedAudiobooks => Resp::SavedAudiobooks(Vec::new()),
         Req::SavedEpisodes => Resp::SavedEpisodes(Vec::new()),
-        Req::Lyrics { .. } | Req::LyricsPrefetch { .. } => Resp::Lyrics(None),
+        Req::Lyrics { id, .. } | Req::LyricsPrefetch { id } => Resp::Lyrics(w.lyrics.get(id).cloned()),
         Req::Genres { key } => Resp::Genres { key: key.clone(), genres: Vec::new() },
         Req::LikedGenres { .. } => Resp::LikedGenres { tracks: Vec::new(), names: Vec::new(), pending: 0 },
         Req::JamCurrent => Resp::Jam(None),

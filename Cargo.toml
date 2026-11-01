@@ -14,6 +14,8 @@ librespot-metadata = "0.8"
 librespot-audio = "0.8"
 librespot-protocol = "0.8"
 protobuf = "3"
+# Local dates and times for the play history (already built for librespot; clock reads the time zone)
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 egui = "0.36"
 egui-winit = { version = "0.36", default-features = false, features = ["clipboard", "links", "x11", "wayland"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }

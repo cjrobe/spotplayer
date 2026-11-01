@@ -207,7 +207,8 @@ impl App {
 
         let liked = self.player.liked == Some(true);
         let repeat_on = self.player.repeat != Repeat::Off;
-        let queue_open = self.side == Some(SideTab::Queue);
+        // Lit whenever the dock is open, on any of its tabs.
+        let queue_open = self.side.is_some();
         let buttons = [
             (rx - CELL - 210.0, Icon::Queue, queue_open),
             (rx - CELL - 168.0, if liked { Icon::Heart } else { Icon::HeartOutline }, liked),
@@ -231,7 +232,13 @@ impl App {
             }
             if resp.clicked() {
                 match icon {
-                    Icon::Queue => self.toggle_side(SideTab::Queue),
+                    Icon::Queue => {
+                        if self.side.is_some() {
+                            self.side = None;
+                        } else {
+                            self.toggle_side(SideTab::Queue);
+                        }
+                    }
                     Icon::Heart | Icon::HeartOutline => {
                         if let Some(id) = self.player.now.as_ref().and_then(|n| n.id.clone()) {
                             self.actions.push(Action::Like(id, !liked));

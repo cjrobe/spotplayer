@@ -21,6 +21,8 @@ mod panels;
 #[allow(dead_code)]
 mod player_bar;
 mod player_menu;
+// Nanofy's floating lyrics panel: unrouted since the Lyrics tab took its place (slice 18).
+#[allow(dead_code)]
 mod lyrics_panel;
 #[allow(dead_code)]
 mod queue_panel;
@@ -1298,7 +1300,15 @@ impl App {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        let play_log = std::sync::Arc::new(PlayLog::load(&play_log_path));
+        let mut play_log = PlayLog::load(&play_log_path);
+        // Fake mode: the catalog's history, logged as if it had played here (a fresh profile).
+        if crate::fake::enabled() && play_log.entries.is_empty() {
+            for (track, last) in crate::fake::history() {
+                play_log.entries.push(crate::cache::PlayEntry { track, count: 1, last });
+            }
+            play_log.seeded = true;
+        }
+        let play_log = std::sync::Arc::new(play_log);
         crate::tmark("home+plays");
         let volume = vol_pct_to_raw(settings.volume as f32);
         let side = settings.lyrics_open.then_some(SideTab::Lyrics);
@@ -9037,10 +9047,8 @@ impl crate::shell::UiApp for App {
         // SpotPlayer: barra de título, biblioteca, cola acoplada, avance y barra de control
         // (`spotplayer`). Las páginas que aún no tienen su vista nueva se dibujan dentro con
         // `legacy_page`.
-        let content = Some(self.spotplayer_frame(ui));
-        if let (Some(SideTab::Lyrics), Some(c)) = (self.side, content) {
-            self.lyrics_float(&ctx, c);
-        }
+        // The lyrics are the dock's third tab (`spotplayer/lyrics.rs`), not Nanofy's floating panel.
+        self.spotplayer_frame(ui);
         // SpotPlayer: el aviso de reproducción, los de estado y los de actualización los dibuja el
         // marco nuevo (`spotplayer/notices.rs`).
         self.overlays(&ctx);

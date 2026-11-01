@@ -182,6 +182,10 @@ pub mod sp {
     // --- Notices
     /// A waiting spinner's ring (its turning part is `TEXT_SECONDARY`).
     pub const SPINNER_TRACK: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+
+    // --- Lyrics
+    /// The line being sung (sung lines are `TEXT_TERTIARY`, coming ones `TEXT_SECONDARY`).
+    pub const LYRIC_NOW: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);
 }
 
 #[derive(Clone, Copy)]

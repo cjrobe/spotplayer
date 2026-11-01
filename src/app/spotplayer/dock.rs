@@ -1,6 +1,7 @@
 //! The docked queue (right of the page, from the title bar down to the control bar). Tabs:
-//! History and Queue; "Playing from" with a count of the songs the tab holds; the list; a footer
-//! with move buttons, CLEAR, SAVE and a filter (locked mockups 01 and 13).
+//! History (`history.rs`), Queue and Lyrics (`lyrics.rs`). On the Queue tab, "Playing from"
+//! with a count of the songs the tab holds; the list; a footer with move buttons, CLEAR, SAVE and
+//! a filter (locked mockups 01 and 13).
 //!
 //! The Queue tab is the playing song plus what's coming. With songs you queued it has three
 //! parts under small headings: Now playing; Next in queue (what you added: Play next puts a song
@@ -17,7 +18,7 @@
 use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 
 use super::super::theme::sp;
-use super::super::{App, Page, PlayTarget};
+use super::super::{App, Page, SideTab};
 use super::icons::{self, Icon};
 use super::{clock, hand, regular, semibold, text, text_end, Focus, DOCK_EDGE};
 use crate::api::Req;
@@ -38,6 +39,24 @@ pub struct DockState {
     pub play_next: Option<(String, u8)>,
     /// SAVE: the new playlist's name and the songs it gets once Spotify has made it.
     pub save_pending: Option<(String, Vec<String>)>,
+}
+
+/// The dock's tabs (23–25; 13 and earlier show the first two).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DockTab {
+    History,
+    Queue,
+    Lyrics,
+}
+
+impl DockTab {
+    fn label(self) -> &'static str {
+        match self {
+            DockTab::History => "History",
+            DockTab::Queue => "Queue",
+            DockTab::Lyrics => "Lyrics",
+        }
+    }
 }
 
 /// The Queue tab's songs in their three parts.
@@ -175,6 +194,34 @@ impl App {
         })
     }
 
+    /// The tab the dock shows. Nanofy's state carries it: the side panel is the queue or the
+    /// lyrics (`side`), and the queue panel shows what's next or what played (`queue_recent`).
+    pub(in crate::app) fn sp_dock_tab(&self) -> DockTab {
+        match (self.side, self.queue_recent) {
+            (Some(SideTab::Lyrics), _) => DockTab::Lyrics,
+            (_, true) => DockTab::History,
+            _ => DockTab::Queue,
+        }
+    }
+
+    /// Opens the dock on `tab`.
+    pub(in crate::app) fn sp_dock_show(&mut self, tab: DockTab) {
+        self.sp.dock.selected = None;
+        match tab {
+            DockTab::Lyrics => {
+                if self.side != Some(SideTab::Lyrics) {
+                    self.toggle_side(SideTab::Lyrics);
+                }
+            }
+            _ => {
+                self.queue_recent = tab == DockTab::History;
+                if self.side != Some(SideTab::Queue) {
+                    self.toggle_side(SideTab::Queue);
+                }
+            }
+        }
+    }
+
     pub(in crate::app) fn sp_dock(&mut self, ui: &mut Ui) {
         let full = ui.max_rect();
         let p = ui.painter().clone();
@@ -182,40 +229,35 @@ impl App {
         let r = Rect::from_min_max(pos2(full.min.x + DOCK_EDGE, full.min.y), full.max);
         let w = r.width();
 
-        // Tabs.
+        // Tabs: History, Queue, Lyrics.
         let tabs = Rect::from_min_size(r.min, vec2(w, 44.0));
         p.rect_filled(tabs, CornerRadius::ZERO, sp::SURFACE_BAR);
-        let history = self.queue_recent;
-        for (i, label) in ["History", "Queue"].into_iter().enumerate() {
-            let tab = Rect::from_min_size(pos2(r.min.x + w / 2.0 * i as f32, r.min.y), vec2(w / 2.0, 44.0));
-            let on = (i == 0) == history;
+        let current = self.sp_dock_tab();
+        for (i, tab) in [DockTab::History, DockTab::Queue, DockTab::Lyrics].into_iter().enumerate() {
+            let cell = Rect::from_min_size(pos2(r.min.x + w / 3.0 * i as f32, r.min.y), vec2(w / 3.0, 44.0));
+            let on = tab == current;
             if on {
-                p.rect_filled(Rect::from_min_max(pos2(tab.min.x, tab.min.y + 2.0), tab.max), CornerRadius::ZERO, sp::SURFACE_DOCK);
+                p.rect_filled(Rect::from_min_max(pos2(cell.min.x, cell.min.y + 2.0), cell.max), CornerRadius::ZERO, sp::SURFACE_DOCK);
             }
-            let resp = ui.interact(tab, Id::new(("sp_dock_tab", i)), Sense::click());
+            let resp = ui.interact(cell, Id::new(("sp_dock_tab", i)), Sense::click());
             hand(&resp);
+            let label = tab.label();
             let tw = super::text_width(&p, label, regular(14.0));
-            text(&p, tab.center().x - tw / 2.0, tab.min.y + 28.0, label, regular(14.0), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, w / 2.0);
+            text(&p, cell.center().x - tw / 2.0, cell.min.y + 28.0, label, regular(14.0), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, w / 3.0);
             if resp.clicked() && !on {
-                self.queue_recent = i == 0;
-                self.sp.dock.selected = None;
+                self.sp_dock_show(tab);
             }
         }
+        let below = Rect::from_min_max(pos2(r.min.x, tabs.max.y), r.max);
+        match current {
+            DockTab::History => return self.sp_history_tab(ui, below),
+            DockTab::Lyrics => return self.sp_lyrics_tab(ui, below),
+            DockTab::Queue => {}
+        }
 
-        // The list: what's playing and what's next, or what played. `queued` is where Next in
-        // queue sits in `rows`.
+        // The list: what's playing and what's next. `queued` is where Next in queue sits in `rows`.
         let context = self.now_context();
-        let (rows, queued, rest_at): (Vec<Track>, std::ops::Range<usize>, usize) = if history {
-            // What has played: the song playing now is logged as it starts, but it's on the
-            // Queue tab until it ends.
-            let mut rows = self.history_list();
-            let now_uri = self.player.now.as_ref().map(|n| n.uri.as_str());
-            if rows.first().is_some_and(|t| Some(t.uri.as_str()) == now_uri) {
-                rows.remove(0);
-            }
-            let n = rows.len();
-            (rows, 0..0, n)
-        } else {
+        let (rows, queued, rest_at): (Vec<Track>, std::ops::Range<usize>, usize) = {
             let s = self.queue_sections();
             let n_now = usize::from(s.now.is_some());
             let q = n_now..n_now + s.queued.len();
@@ -238,11 +280,7 @@ impl App {
 
         let bar = Rect::from_min_size(pos2(r.min.x, tabs.max.y), vec2(w, 30.0));
         p.rect_filled(bar, CornerRadius::ZERO, sp::DOCK_SOURCE_BAR);
-        let source = if history {
-            "Played on this device".to_string()
-        } else {
-            context.as_ref().map(|(name, _)| format!("Playing from {name}")).unwrap_or_else(|| "Up next".into())
-        };
+        let source = context.as_ref().map(|(name, _)| format!("Playing from {name}")).unwrap_or_else(|| "Up next".into());
         let count = format!("{} song{}", rows.len(), if rows.len() == 1 { "" } else { "s" });
         let cw = super::text_width(&p, &count, regular(12.0));
         text(&p, bar.min.x + 14.0, bar.min.y + 20.0, &source, regular(12.0), sp::TEXT_SECONDARY, w - cw - 40.0);
@@ -250,7 +288,7 @@ impl App {
 
         let footer = Rect::from_min_max(pos2(r.min.x, r.max.y - 46.0), r.max);
         let list = Rect::from_min_max(pos2(r.min.x, bar.max.y + 2.0), pos2(r.max.x, footer.min.y));
-        let lines = if history || queued.is_empty() {
+        let lines = if queued.is_empty() {
             group(&rows, &shown)
         } else {
             let album_context = match &context {
@@ -265,7 +303,7 @@ impl App {
         let mut clicked: Option<(usize, bool)> = None;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
         child.set_clip_rect(list);
-        egui::ScrollArea::vertical().id_salt(("sp_dock_list", history)).auto_shrink([false, false]).show(&mut child, |ui| {
+        egui::ScrollArea::vertical().id_salt("sp_dock_list").auto_shrink([false, false]).show(&mut child, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             for line in &lines {
                 let i = match line {
@@ -288,7 +326,7 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
                 let p = ui.painter().clone();
                 let t = &rows[i];
-                let playing = !history && now_uri.as_deref() == Some(t.uri.as_str()) && i == 0;
+                let playing = now_uri.as_deref() == Some(t.uri.as_str()) && i == 0;
                 let selected = self.sp.dock.selected.as_ref().is_some_and(|(s, u)| *s == i && *u == t.uri) && !matches!(line, Line::Album(_));
                 if selected {
                     let band = if focus == Focus::Dock { sp::ACCENT_SELECTION } else { sp::SELECTION_INACTIVE };
@@ -333,24 +371,20 @@ impl App {
             if rows.is_empty() {
                 ui.add_space(24.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
-                text(ui.painter(), rect.min.x + 14.0, rect.min.y + 14.0, if history { "Nothing played yet." } else { "Nothing queued." }, regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
+                text(ui.painter(), rect.min.x + 14.0, rect.min.y + 14.0, "Nothing queued.", regular(13.0), sp::TEXT_TERTIARY, w - 28.0);
             }
         });
         if let Some((i, double)) = clicked {
             self.sp.focus = Focus::Dock;
             self.sp.dock.selected = Some((i, rows[i].uri.clone()));
             if double {
-                if history {
-                    self.play(PlayTarget::Tracks { uris: vec![rows[i].uri.clone()], index: Some(0), shuffle: false, context: None });
-                } else {
-                    self.play_from_queue(&rows[i].uri.clone(), &rows, i);
-                }
+                self.play_from_queue(&rows[i].uri.clone(), &rows, i);
             }
         }
 
         let mine: Vec<String> = rows[queued.clone()].iter().map(|t| t.uri.clone()).collect();
         let at = self.sp.dock.selected.as_ref().filter(|(i, _)| queued.contains(i)).map(|(i, _)| i - queued.start);
-        let can_save = !history && !rows.is_empty();
+        let can_save = !rows.is_empty();
         self.sp_dock_footer(ui, footer, &mine, at, can_save);
     }
 

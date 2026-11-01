@@ -3,8 +3,8 @@
 //! frame), with every color from `theme::sp`.
 //!
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
-//! title bar (top, 40) · control bar (bottom, full width, 56) · queue dock (right, 334, when the
-//! queue is open) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
+//! title bar (top, 40) · control bar (bottom, full width, 56) · dock (right, 334, when it's
+//! open: History, Queue or Lyrics) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
 //! and an artist's page (`artists.rs`), a release opened as a page (`release.rs`), search
 //! results (`search.rs`, which also draws the title bar's search field and its dropdown),
@@ -15,7 +15,9 @@ mod albums;
 mod artists;
 mod connect;
 mod dock;
+mod history;
 pub mod icons;
+mod lyrics;
 mod notices;
 mod playlist;
 mod release;
@@ -59,6 +61,8 @@ pub struct State {
     /// Playlist folders the user closed in the sidebar (open by default).
     pub folders_closed: HashSet<String>,
     pub dock: dock::DockState,
+    pub history: history::HistoryState,
+    pub lyrics: lyrics::LyricsState,
     pub albums: albums::AlbumsState,
     pub playlist: playlist::PlaylistState,
     pub artists: artists::ArtistsState,
@@ -221,7 +225,8 @@ impl App {
             .show_separator_line(false)
             .frame(fill(sp::SURFACE_CONTROLS))
             .show(ui, |ui| self.sp_control_bar(ui));
-        if self.side == Some(super::SideTab::Queue) {
+        // The dock: History, Queue or Lyrics (Nanofy's side panel, queue or lyrics).
+        if self.side.is_some() {
             egui::Panel::right("sp_dock")
                 .exact_size(DOCK_W + DOCK_EDGE)
                 .resizable(false)
@@ -257,6 +262,8 @@ impl App {
                     self.sp_artists(ui, rect);
                 } else if let (Page::Album(id), true) = (self.page().clone(), self.signed_in()) {
                     self.sp_release(ui, rect, &id);
+                } else if self.page() == &Page::History && self.signed_in() {
+                    self.sp_history_page(ui, rect);
                 } else if self.page() == &Page::Search && self.signed_in() {
                     self.sp_search_page(ui, rect);
                 } else if self.page() == &Page::Settings {
@@ -357,7 +364,7 @@ impl App {
             Page::Shows => "Podcasts".into(),
             Page::Audiobooks => "Audiobooks".into(),
             Page::Folders => "Folders".into(),
-            Page::History => "History".into(),
+            Page::History => "Play history".into(),
             Page::Saves => "Saves".into(),
             Page::Search => "Search".into(),
             Page::Settings => "Settings".into(),
@@ -403,7 +410,7 @@ impl App {
                     self.draft = self.settings.clone();
                     self.go(Page::Settings)
                 }
-                1 => self.toggle_side(super::SideTab::Lyrics),
+                1 => self.sp_dock_show(dock::DockTab::Lyrics),
                 2 => self.go(Page::History),
                 _ => self.close_window(ctx),
             }
