@@ -3,12 +3,13 @@
 //! frame), with every color from `theme::sp`.
 //!
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
-//! title bar (top, 25) · control bar (bottom, full width, 34) · dock (right, 303: History, Queue
+//! title bar (top, 40) · control bar (bottom, full width, 34) · dock (right, 303: History, Queue
 //! or Lyrics; or its 30-point rail when collapsed, never hidden) · seek row (bottom, 18, so it
 //! ends at the dock) · sidebar (left, 171) · page.
 //! Since 18e every size is TopPlayer's (its design units × `UI_SCALE` 0.4) or the page content a
 //! step larger, about 0.7 of what slices 6–18d drew; Settings › Appearance › Interface scale
-//! multiplies it all.
+//! multiplies it all. The title bar is the exception: since 18f it's back at its size before 18e
+//! (40, the search field 340 × 26), as it carries the search field.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
 //! and an artist's page (`artists.rs`), a release opened as a page (`release.rs`), search
 //! results (`search.rs`, which also draws the title bar's search field and its dropdown),
@@ -18,6 +19,7 @@
 mod albums;
 mod artists;
 mod connect;
+mod dialogs;
 mod dock;
 mod history;
 pub mod icons;
@@ -42,7 +44,7 @@ pub(super) use dock::DockTab;
 pub(super) use menu::{MenuPlay, RowAct};
 pub(super) use notices::status_left;
 
-pub const TITLE_H: f32 = 25.0;
+pub const TITLE_H: f32 = 40.0;
 pub const SIDEBAR_W: f32 = 170.0;
 pub const DOCK_W: f32 = 300.0;
 pub const DOCK_EDGE: f32 = 3.0;
@@ -52,13 +54,14 @@ pub const RAIL_W: f32 = 30.0;
 pub const COLLAPSE_W: f32 = 24.0;
 pub const SEEK_H: f32 = 18.0;
 pub const CONTROLS_H: f32 = 34.0;
-/// The app menu's cell ("SpotPlayer ˅"), the back and forward cells, the window buttons.
-const MENU_CELL_W: f32 = 74.0;
-const NAV_W: f32 = 20.0;
-const WINDOW_BUTTON_W: f32 = 20.0;
+/// The app menu's cell ("SpotPlayer ˅"), the back and forward cells, the window buttons: the
+/// title bar's sizes before 18e (18f put them back; it departs from TopPlayer's 25 on purpose).
+const MENU_CELL_W: f32 = 132.0;
+const NAV_W: f32 = 30.0;
+const WINDOW_BUTTON_W: f32 = 46.0;
 /// The title bar's search field.
-pub const SEARCH_W: f32 = 212.0;
-pub const SEARCH_H: f32 = 18.0;
+pub const SEARCH_W: f32 = 340.0;
+pub const SEARCH_H: f32 = 26.0;
 /// Page gutter, the toolbar row's height and its controls' (18e).
 pub const PAD: f32 = 16.0;
 /// Text sizes: song rows, toolbars and secondary lines, page titles, section headings, column
@@ -69,6 +72,24 @@ pub const FS_PAGE: f32 = 14.0;
 pub const FS_HEAD: f32 = 11.0;
 pub const FS_COL: f32 = 9.0;
 pub const FS_LABEL: f32 = 8.5;
+/// The covers beside runs of songs in page lists (playlists, Liked Songs, the artist page's liked
+/// songs, search's songs, Play history): Settings › Appearance › Cover size in song lists (18f).
+/// 40 is the default, the smallest a cover reads at; rows stay 24, so a run is its rows or its
+/// cover, whichever is taller, plus 6 above and below.
+pub const LIST_COVERS: [(&str, u32); 4] = [("Small", 32), ("Medium", 40), ("Large", 48), ("Extra large", 56)];
+pub const LIST_COVER_DEFAULT: u32 = 40;
+static LIST_COVER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(LIST_COVER_DEFAULT);
+
+/// One of `LIST_COVERS`' sizes: `px` if it's one, the default otherwise.
+pub fn snap_list_cover(px: u32) -> u32 {
+    if LIST_COVERS.iter().any(|(_, s)| *s == px) { px } else { LIST_COVER_DEFAULT }
+}
+
+/// The song lists' cover size as the settings have it this frame.
+pub fn list_cover() -> f32 {
+    LIST_COVER.load(std::sync::atomic::Ordering::Relaxed) as f32
+}
+
 /// How close to the window edge the pointer must be to resize (frameless window).
 const RESIZE_EDGE: f32 = 5.0;
 
@@ -101,6 +122,10 @@ pub struct State {
     /// 18d: the songs selected with Ctrl- and Shift-click, and the song menu.
     pub picks: menu::Picks,
     pub track_menu: Option<menu::TrackMenu>,
+    /// 18f: the sidebar's menus (PLAYLISTS +, a playlist's, a folder's) and the confirmation
+    /// before a playlist leaves the library or a folder goes.
+    pub side_menu: Option<dialogs::SideMenu>,
+    pub confirm: Option<dialogs::Confirm>,
     /// (followed artists, saved albums) when `artist_count` was last worked out.
     artist_count_key: (usize, usize),
     artist_count: usize,
@@ -353,6 +378,7 @@ impl App {
     pub(super) fn spotplayer_frame(&mut self, ui: &mut Ui) -> Rect {
         // The accent as Settings › Appearance has it (18d): a change shows in this frame.
         sp::set_accent(sp::parse_accent(&self.settings.accent));
+        LIST_COVER.store(snap_list_cover(self.settings.list_cover), std::sync::atomic::Ordering::Relaxed);
         if self.active == super::ActiveTab::Home {
             self.go_main(Page::Albums);
         }
@@ -431,6 +457,8 @@ impl App {
         self.sp_search_dropdown(ui.ctx());
         self.sp_app_menu(ui.ctx());
         self.sp_track_menu(ui.ctx());
+        self.sp_side_menu(ui.ctx());
+        self.sp_dialogs(ui.ctx());
         self.sp_window_edges(ui.ctx());
         page
     }
@@ -461,14 +489,15 @@ impl App {
         });
     }
 
-    /// Nanofy's dialogs (New playlist, Jam, What's new, a folder, Keyboard shortcuts) are centered
-    /// windows: each one's layer is scaled about the window's middle, as the legacy pages are.
+    /// Nanofy's dialogs that SpotPlayer hasn't redrawn (Jam, What's new, Keyboard shortcuts) are
+    /// centered windows: each one's layer is scaled about the window's middle, as the legacy pages
+    /// are. New playlist and the folder dialogs are SpotPlayer's own since 18f (`dialogs.rs`).
     fn sp_scale_legacy_dialogs(&self, ctx: &egui::Context) {
         let k = LEGACY_SCALE;
         let c = ctx.content_rect().center().to_vec2();
         let t = egui::emath::TSTransform::new(c * (1.0 - k), k);
         // `Window::new(title)` takes its id from the title's text (an `Option<Cow<str>>`).
-        for name in ["notes_dialog", "folder_dialog", "jam_window", "playlist_editor"] {
+        for name in ["notes_dialog", "jam_window"] {
             let id = Id::new(Some(std::borrow::Cow::Borrowed(name)));
             ctx.set_transform_layer(egui::LayerId::new(egui::Order::Middle, id), t);
         }
@@ -496,15 +525,15 @@ impl App {
         let app = Rect::from_min_size(r.min, vec2(MENU_CELL_W, r.height()));
         let resp = ui.interact(app, Id::new("sp_app_menu"), Sense::click());
         p.rect_filled(app, CornerRadius::ZERO, if resp.hovered() { sp::WINDOW_BUTTON_HOVER } else { sp::SURFACE_CELL });
-        text(&p, r.min.x + 8.4, r.min.y + 16.4, "SpotPlayer", regular(10.8), sp::APP_NAME, 60.0);
-        icons::paint(&p, Icon::ChevronDown, pos2(r.min.x + 63.2, cy), 0.6, sp::TEXT_SECONDARY);
+        text(&p, r.min.x + 16.0, r.min.y + 26.0, "SpotPlayer", regular(16.0), sp::APP_NAME, 100.0);
+        icons::paint(&p, Icon::ChevronDown, pos2(r.min.x + 114.0, cy), 1.0, sp::TEXT_SECONDARY);
         hand(&resp);
         if resp.clicked() {
             self.sp.app_menu = if self.sp.app_menu.is_some() { None } else { Some(pos2(app.min.x, app.max.y)) };
         }
 
         // Back, forward, where you are.
-        for (x, icon, on, back) in [(MENU_CELL_W + NAV_W * 0.5, Icon::Back, self.can_back(), true), (MENU_CELL_W + NAV_W * 1.5, Icon::Forward, self.can_forward(), false)] {
+        for (x, icon, on, back) in [(154.0, Icon::Back, self.can_back(), true), (186.0, Icon::Forward, self.can_forward(), false)] {
             let c = pos2(r.min.x + x, cy);
             let hit = Rect::from_center_size(c, vec2(NAV_W, NAV_W));
             let resp = ui.interact(hit, Id::new(("sp_nav", back)), if on { Sense::click() } else { Sense::hover() });
@@ -512,26 +541,24 @@ impl App {
                 p.rect_filled(hit, CornerRadius::same(3), sp::WINDOW_BUTTON_HOVER);
                 hand(&resp);
             }
-            icons::paint(&p, icon, c, 0.55, if on { sp::ICON } else { sp::ICON_DISABLED });
+            icons::paint(&p, icon, c, 1.0, if on { sp::ICON } else { sp::ICON_DISABLED });
             if resp.clicked() {
                 if back { self.back() } else { self.forward() }
             }
         }
-        let sep = MENU_CELL_W + 2.0 * NAV_W + 6.0;
-        p.rect_filled(Rect::from_min_size(pos2(r.min.x + sep, r.min.y + 8.4), vec2(1.0, 10.4)), CornerRadius::ZERO, sp::TITLE_SEPARATOR);
+        p.rect_filled(Rect::from_min_size(pos2(r.min.x + 208.0, r.min.y + 12.0), vec2(1.0, 16.0)), CornerRadius::ZERO, sp::TITLE_SEPARATOR);
         let crumb = self.sp_crumb();
-        let search_x = (r.center().x - SEARCH_W / 2.0).max(r.min.x + 240.0);
-        text(&p, r.min.x + sep + 8.0, r.min.y + 16.8, &crumb, regular(10.8), sp::CRUMB, search_x - r.min.x - sep - 18.0);
+        let search_x = (r.center().x - SEARCH_W / 2.0).max(r.min.x + 340.0);
+        text(&p, r.min.x + 224.0, r.min.y + 26.0, &crumb, regular(15.0), sp::CRUMB, search_x - r.min.x - 240.0);
 
         // Global search.
         let field = Rect::from_min_size(pos2(search_x, r.min.y + (TITLE_H - SEARCH_H) / 2.0), vec2(SEARCH_W, SEARCH_H));
         self.sp_search_field(ui, field);
 
         // Window buttons: minimize, maximize, close.
-        // Three 20-point cells with 9-point glyphs, as TopPlayer's (the darker cell starts 4.4 early).
         let cell = WINDOW_BUTTON_W;
         let x0 = r.max.x - cell * 3.0;
-        p.rect_filled(Rect::from_min_max(pos2(x0 - 4.4, r.min.y), r.max), CornerRadius::ZERO, sp::SURFACE_CELL);
+        p.rect_filled(Rect::from_min_max(pos2(x0, r.min.y), r.max), CornerRadius::ZERO, sp::SURFACE_CELL);
         let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         for (i, icon) in [Icon::Minimize, Icon::Maximize, Icon::Close].into_iter().enumerate() {
             let b = Rect::from_min_size(pos2(x0 + cell * i as f32, r.min.y), vec2(cell, r.height()));
@@ -539,7 +566,7 @@ impl App {
             if resp.hovered() {
                 p.rect_filled(b, CornerRadius::ZERO, if icon == Icon::Close { sp::WINDOW_CLOSE_HOVER } else { sp::WINDOW_BUTTON_HOVER });
             }
-            icons::paint(&p, icon, b.center() + vec2(0.0, if icon == Icon::Minimize { 4.0 } else { 0.0 }), 0.66, sp::ICON);
+            icons::paint(&p, icon, b.center() + vec2(0.0, if icon == Icon::Minimize { 5.0 } else { 0.0 }), 1.0, sp::ICON);
             if resp.clicked() {
                 match icon {
                     Icon::Minimize => ctx.send_viewport_cmd(ViewportCommand::Minimized(true)),
@@ -709,8 +736,10 @@ impl App {
             // PLAYLISTS folds away (18d): a click on the heading, kept with the settings.
             let open = !self.settings.playlists_collapsed;
             let (plus, fold) = label_row(ui, "PLAYLISTS", 25.0, Some(Icon::Plus), Some(open));
-            if plus && self.logged_in() {
-                self.actions.push(super::Action::OpenEditor(None));
+            // The + opens a small menu: New playlist…, New folder… (18f).
+            if let Some(at) = plus.filter(|_| self.logged_in()) {
+                let ctx = ui.ctx().clone();
+                self.sp_open_side_menu(&ctx, at, dialogs::SideMenuKind::New);
             }
             if fold {
                 let ctx = ui.ctx().clone();
@@ -736,6 +765,11 @@ impl App {
                 icons::paint(p, if open { Icon::ChevronDown } else { Icon::ChevronRight }, pos2(rect.max.x - 15.0, rect.center().y), 0.75, sp::TEXT_TERTIARY);
                 if resp.clicked() {
                     if open { self.sp.folders_closed.insert(f.id.clone()); } else { self.sp.folders_closed.remove(&f.id); }
+                }
+                if resp.secondary_clicked() {
+                    let at = resp.interact_pointer_pos().unwrap_or(rect.center());
+                    let ctx = ui.ctx().clone();
+                    self.sp_open_side_menu(&ctx, at, dialogs::SideMenuKind::Folder(f.id.clone()));
                 }
                 if open {
                     for pid in &f.playlists {
@@ -777,6 +811,11 @@ impl App {
             self.sp_sidebar_play(Some(id));
         } else if resp.clicked() {
             self.go_main(Page::Playlist(id.to_string()));
+        }
+        if resp.secondary_clicked() {
+            let at = resp.interact_pointer_pos().unwrap_or(rect.center());
+            let ctx = ui.ctx().clone();
+            self.sp_open_side_menu(&ctx, at, dialogs::SideMenuKind::Playlist(id.to_string()));
         }
     }
 
@@ -862,9 +901,9 @@ fn sidebar_play_button(ui: &mut Ui, row: Rect, row_resp: &egui::Response, salt: 
 
 /// "LIBRARY", "PLAYLISTS": the small gray section label, with an optional icon button at the
 /// right and, for a section that folds (`fold`: whether it's open), a chevron after the label as
-/// a folder's; a click on the label folds it. Returns whether the button and the label were
-/// clicked.
-fn label_row(ui: &mut Ui, label: &str, h: f32, button: Option<Icon>, fold: Option<bool>) -> (bool, bool) {
+/// a folder's; a click on the label folds it. Returns where a menu from the button opens (under
+/// it) if it was clicked, and whether the label was.
+fn label_row(ui: &mut Ui, label: &str, h: f32, button: Option<Icon>, fold: Option<bool>) -> (Option<Pos2>, bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(SIDEBAR_W, h), Sense::hover());
     let base = rect.max.y - 7.0;
     let mut folded = false;
@@ -880,12 +919,12 @@ fn label_row(ui: &mut Ui, label: &str, h: f32, button: Option<Icon>, fold: Optio
     } else {
         text(ui.painter(), rect.min.x + 12.0, base, label, regular(FS_LABEL), sp::TEXT_TERTIARY, 100.0);
     }
-    let Some(icon) = button else { return (false, folded) };
+    let Some(icon) = button else { return (None, folded) };
     let c = pos2(rect.max.x - 15.0, base - 3.0);
     let resp = ui.interact(Rect::from_center_size(c, vec2(18.0, 18.0)), Id::new(("sp_label_button", label)), Sense::click());
     hand(&resp);
     icons::paint(ui.painter(), icon, c, 0.65, if resp.hovered() { sp::TEXT } else { sp::TEXT_TERTIARY });
-    (resp.clicked(), folded)
+    (resp.clicked().then(|| pos2(c.x - 9.0, c.y + 9.0)), folded)
 }
 
 /// Nanofy's own pages and dialogs, scaled to sit with SpotPlayer's sizes (its 14-point body text

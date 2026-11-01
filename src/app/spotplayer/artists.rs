@@ -40,11 +40,10 @@ const INDEX_ROW: f32 = 30.0;
 const HEADER: f32 = 62.0;
 /// The bar that keeps the artist named once the header has scrolled away.
 const STICKY: f32 = 36.0;
-/// Liked songs shown before Show all: the playlist's rows (24, a 20 cover).
+/// Liked songs shown before Show all: the playlist's rows (24, the setting's cover since 18f).
 const LIKED_FIRST: usize = 5;
-const LIKED_COVER: f32 = 20.0;
 const LIKED_ROW: f32 = 24.0;
-const LIKED_PAD: f32 = 0.0;
+const LIKED_PAD: f32 = 6.0;
 const BAND_COVER: f32 = 88.0;
 const RELEASE_ROW: f32 = 40.0;
 const RELEASE_COVER: f32 = 32.0;
@@ -799,7 +798,7 @@ impl App {
                     end += 1;
                 }
                 l.liked_runs.push((k, end - k, y));
-                y += (((end - k) as f32) * LIKED_ROW).max(LIKED_COVER) + LIKED_PAD * 2.0;
+                y += (((end - k) as f32) * LIKED_ROW).max(super::list_cover()) + LIKED_PAD * 2.0;
                 k = end;
             }
             if st.liked.len() > LIKED_FIRST {
@@ -965,7 +964,7 @@ impl App {
         out
     }
 
-    /// Liked songs: runs of one album share a 20px cover (as in a playlist), the album and year
+    /// Liked songs: runs of one album share a 40px cover (as in a playlist), the album and year
     /// said once; then Show all.
     fn sp_artist_liked(&mut self, ui: &mut Ui, o: Pos2, vp: Rect, layout: &Layout, id: &str, cols: (f32, f32)) -> Option<PlayTarget> {
         let ly = layout.liked_y?;
@@ -978,9 +977,9 @@ impl App {
             text(&p, h.max.x + 8.0, o.y + ly + 14.0, &super::thousands(total), regular(FS_SMALL), sp::TEXT_SECONDARY, 80.0);
             p.rect_filled(Rect::from_min_max(pos2(o.x + cov_x, o.y + ly + 22.0), pos2(o.x + rx, o.y + ly + 23.0)), CornerRadius::ZERO, sp::LINE);
         }
-        let gutter = cov_x + LIKED_COVER + 13.0;
-        let c_title = cov_x + LIKED_COVER + 26.0;
-        let c_album = cov_x + LIKED_COVER + 200.0;
+        let gutter = cov_x + super::list_cover() + 13.0;
+        let c_title = cov_x + super::list_cover() + 26.0;
+        let c_album = cov_x + super::list_cover() + 200.0;
         let col_time = rx - 24.0;
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let focus = self.sp.focus;
@@ -988,13 +987,13 @@ impl App {
         let mut open_album: Option<String> = None;
         let list = format!("aliked:{id}");
         for &(start, n, ry) in &layout.liked_runs {
-            let inner = (n as f32 * LIKED_ROW).max(LIKED_COVER);
+            let inner = (n as f32 * LIKED_ROW).max(super::list_cover());
             if !vis(ry, ry + inner + LIKED_PAD * 2.0 + 1.0) {
                 continue;
             }
             let tracks: Vec<Track> = (start..start + n).filter_map(|k| self.lists.get(LIKED).and_then(|l| l.tracks.get(self.sp.artists.liked[k])).cloned()).collect();
             let Some(first) = tracks.first() else { continue };
-            let cov = Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + LIKED_PAD + (LIKED_ROW - LIKED_COVER) / 2.0), vec2(LIKED_COVER, LIKED_COVER));
+            let cov = Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + LIKED_PAD), vec2(super::list_cover(), super::list_cover()));
             self.cover_in(ui, first.cover(300), cov, 0);
             let cresp = ui.interact(cov, Id::new(("sp_artist_liked_cover", start)), Sense::click());
             hand(&cresp);

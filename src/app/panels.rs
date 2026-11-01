@@ -15,8 +15,12 @@ impl App {
     pub fn overlays(&mut self, ctx: &egui::Context) {
         self.shortcuts_window(ctx);
         self.jam_window(ctx);
-        self.editor_window(ctx);
-        self.folder_window(ctx);
+        // SpotPlayer draws its own New playlist and folder dialogs (`spotplayer/dialogs.rs`, 18f);
+        // the miniplayer, which has no SpotPlayer frame, keeps these.
+        if self.miniplayer {
+            self.editor_window(ctx);
+            self.folder_window(ctx);
+        }
         self.song_more_panel(ctx);
         self.add_panel(ctx);
         self.notes_window(ctx);

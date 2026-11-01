@@ -290,6 +290,12 @@ pub mod sp {
     /// A checkbox's box and its edge (the check is `TEXT`).
     pub const CHECKBOX: Color32 = Color32::from_rgb(0x2a, 0x2a, 0x2a);
     pub const CHECKBOX_EDGE: Color32 = Color32::from_rgb(0x5a, 0x5a, 0x5a);
+    // --- Dialogs (18f)
+    /// Text and the check on an accent fill (a dialog's default button, a checked box in a dialog).
+    pub const ON_ACCENT: Color32 = Color32::from_rgb(0x18, 0x18, 0x18);
+    /// A dialog's title strip and the rule under it.
+    pub const DIALOG_TITLE: Color32 = Color32::from_rgb(0x20, 0x20, 0x20);
+    pub const DIALOG_LINE: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
     /// A settings slider's filled part, gray: yellow stays with playback (its line is
     /// `SEEK_TRACK`, its knob `SEEK_KNOB`).
     pub const SLIDER_FILL: Color32 = Color32::from_rgb(0xa8, 0xa8, 0xa8);

@@ -861,13 +861,14 @@ mod tests {
         }
     }
 
-    /// Every one of Nanofy's 26 settings rows, and SpotPlayer's own Play songs with (18c) and Accent
-    /// color (18d), is in a section, so this page draws it.
+    /// Every one of Nanofy's 26 settings rows, and SpotPlayer's own Play songs with (18c), Accent
+    /// color (18d) and Cover size in song lists (18f), is in a section, so this page draws it.
     #[test]
     fn every_setting_is_placed() {
         let n: usize = SECTIONS.iter().map(|s| s.rows.len()).sum();
-        assert_eq!(n, 28);
+        assert_eq!(n, 29);
         assert!(SECTIONS.iter().any(|s| s.tab == 0 && s.rows.contains(&Row::PlayClick)));
         assert!(SECTIONS.iter().any(|s| s.tab == 2 && s.rows.contains(&Row::Accent)));
+        assert!(SECTIONS.iter().any(|s| s.tab == 2 && s.rows.contains(&Row::ListCover)));
     }
 }

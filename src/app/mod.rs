@@ -8979,6 +8979,10 @@ impl App {
                 // SpotPlayer's song menu and app menu close on Esc too (the shortcut takes the key).
                 self.sp.track_menu = None;
                 self.sp.app_menu = None;
+                // 18f: the sidebar's menus, the confirmation and the folder dialog too.
+                self.sp.side_menu = None;
+                self.sp.confirm = None;
+                self.folder_dialog = None;
                 self.show_shortcuts = false;
                 self.jam_open = false;
                 self.editor = None;

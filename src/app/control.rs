@@ -1922,6 +1922,11 @@ impl App {
             "frame": {"title_h": super::spotplayer::TITLE_H, "sidebar_w": super::spotplayer::SIDEBAR_W, "dock_w": super::spotplayer::DOCK_W},
             // 18d: the song menu (its items, Add to playlist's entries) and the songs selected.
             "sp_menu": self.sp_menu_state(),
+            // 18f: the sidebar's menu (PLAYLISTS +, a playlist's, a folder's), the confirmation
+            // dialog, and the song lists' cover size.
+            "sp_side_menu": self.sp_side_menu_state(),
+            "sp_confirm": self.sp.confirm.as_ref().map(|c| format!("{c:?}")),
+            "list_cover": self.settings.list_cover,
             "picks": {"list": self.sp.picks.list, "rows": self.sp.picks.rows.keys().collect::<Vec<_>>()},
             "playlists_collapsed": self.settings.playlists_collapsed,
             "accent": self.settings.accent,

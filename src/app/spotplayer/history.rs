@@ -30,10 +30,9 @@ const TAB_DAY_GAP: f32 = 4.0;
 const TAB_PAGE: usize = 200;
 /// The page: heading, song rows, a run's cover, the padding around a run.
 const PAGE_HEADING: f32 = 24.0;
-/// The playlist's rows: 24 tall, a 20 cover.
+/// The playlist's rows: 24 tall, their cover the setting's (`list_cover()`, 18f; 18e had 20).
 const PAGE_ROW: f32 = 24.0;
-const PAGE_COVER: f32 = 20.0;
-const PAGE_PAD: f32 = 2.0;
+const PAGE_PAD: f32 = 6.0;
 
 /// One song in the history: when it played here, or `None` for Spotify's list from your other
 /// devices.
@@ -53,7 +52,7 @@ pub struct HistoryState {
     pub selected: Option<String>,
     /// The page's rows and what they were worked out from.
     rows: Vec<Played>,
-    key: (usize, u64, usize, String, String),
+    key: (usize, u64, usize, String, String, u32),
     /// The page's layout, from `rows`.
     layout: Vec<Item>,
     height: f32,
@@ -371,6 +370,7 @@ impl App {
             self.recent.len(),
             self.player.now.as_ref().map(|n| n.uri.clone()).unwrap_or_default(),
             self.sp.history.filter.trim().to_lowercase(),
+            super::list_cover() as u32,
         );
         if key == self.sp.history.key && !self.sp.history.layout.is_empty() {
             return;
@@ -397,7 +397,7 @@ impl App {
                     k += 1;
                 }
                 layout.push(Item::Run { first: i, n: k - i, y });
-                y += ((k - i) as f32 * PAGE_ROW).max(PAGE_COVER) + PAGE_PAD * 2.0;
+                y += ((k - i) as f32 * PAGE_ROW).max(super::list_cover()) + PAGE_PAD * 2.0;
                 layout.push(Item::Line { y });
                 i = k;
             }
@@ -456,9 +456,9 @@ impl App {
 
         // Columns: cover, Title, Artist, Played, the clock.
         let cov_x = left;
-        let gut = cov_x + PAGE_COVER + 13.0;
-        let c_title = cov_x + PAGE_COVER + 26.0;
-        let c_artist = cov_x + PAGE_COVER + 200.0;
+        let gut = cov_x + super::list_cover() + 13.0;
+        let c_title = cov_x + super::list_cover() + 26.0;
+        let c_artist = cov_x + super::list_cover() + 200.0;
         let c_when = right - 100.0;
         let col_time = right - 24.0;
         let hy = top + TOOLBAR;
@@ -493,12 +493,12 @@ impl App {
                         text(&p, dx + c_title, o.y + y + 21.0, "From your other devices, Spotify keeps only the last 50 songs.", regular(FS_SMALL), sp::TEXT_TERTIARY, right - c_title);
                     }
                     Item::Run { first, n, y } => {
-                        let inner = (*n as f32 * PAGE_ROW).max(PAGE_COVER);
+                        let inner = (*n as f32 * PAGE_ROW).max(super::list_cover());
                         if !visible(*y, y + inner + PAGE_PAD * 2.0) {
                             continue;
                         }
                         let t0 = self.sp.history.rows[*first].track.clone();
-                        self.cover_in(ui, t0.cover(128), Rect::from_min_size(pos2(dx + cov_x, o.y + y + PAGE_PAD + (PAGE_ROW - PAGE_COVER) / 2.0), vec2(PAGE_COVER, PAGE_COVER)), 0);
+                        self.cover_in(ui, t0.cover(128), Rect::from_min_size(pos2(dx + cov_x, o.y + y + PAGE_PAD), vec2(super::list_cover(), super::list_cover())), 0);
                         let mut ty = y + PAGE_PAD + (inner - *n as f32 * PAGE_ROW) / 2.0;
                         for j in 0..*n {
                             let i = first + j;

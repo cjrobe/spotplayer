@@ -51,7 +51,7 @@ pub struct PlaylistState {
     /// The list the filter and sort belong to: opening another one starts it fresh.
     list_key: String,
     layout: Layout,
-    layout_key: (String, u64, usize, Sort, String),
+    layout_key: (String, u64, usize, Sort, String, u32),
 }
 
 /// What the page draws, worked out once per change.
@@ -73,11 +73,12 @@ struct Run {
     y: f32,
 }
 
-/// Rows 24 tall, a 20 cover shared by neighbors from one album (18e).
-const COVER: f32 = 20.0;
+/// Rows 24 tall (18e); neighbors from one album share a cover, `list_cover()` square (18f: a
+/// setting, 40 by default, the smallest a cover reads at; 18e had 20). With 40 a one-song run is
+/// 52 tall, a longer one its rows.
 const ROW: f32 = 24.0;
 /// Space above and below a run.
-const PAD: f32 = 2.0;
+const PAD: f32 = 6.0;
 /// The page gutter.
 const GUTTER: f32 = super::PAD;
 /// From the page top to the column header.
@@ -86,7 +87,7 @@ const HEADER_H: f32 = 20.0;
 
 /// A run's height: its rows or its cover, whichever is taller, and the padding (mockup 02).
 fn run_height(n: usize) -> f32 {
-    (n as f32 * ROW).max(COVER) + PAD * 2.0
+    (n as f32 * ROW).max(super::list_cover()) + PAD * 2.0
 }
 
 /// "1 hr 9 min", or "52 min" under an hour.
@@ -223,7 +224,7 @@ impl App {
 
         // Columns: Title, Artist and Album get 260, 160 and the rest of 661 parts of what's
         // between the title column and the time (the shares the mockups have kept since slice 7).
-        let num = left + COVER + 16.0;
+        let num = left + super::list_cover() + 16.0;
         let c_title = num + 20.0;
         let col_time = right - 24.0;
         let span = (col_time - 40.0 - c_title).max(210.0);
@@ -251,7 +252,7 @@ impl App {
     fn sp_playlist_layout(&mut self, key: &str) {
         let (gen, len) = self.lists.get(key).map(|l| (l.gen, l.tracks.len())).unwrap_or((0, 0));
         let st = &self.sp.playlist;
-        let lkey = (key.to_string(), gen, len, st.sort, st.filter.trim().to_lowercase());
+        let lkey = (key.to_string(), gen, len, st.sort, st.filter.trim().to_lowercase(), super::list_cover() as u32);
         if lkey == st.layout_key {
             return;
         }
@@ -350,9 +351,10 @@ impl App {
             let selected = self.sp.playlist.selected.clone().filter(|(k, ..)| k == key);
             for (ri, n, ry, tracks) in visible {
                 let y0 = origin.y + ry;
-                let inner = (n as f32 * ROW).max(COVER);
+                let cover_px = super::list_cover();
+                let inner = (n as f32 * ROW).max(cover_px);
                 let Some((_, _, first_t)) = tracks.first() else { continue };
-                let cov = Rect::from_min_size(pos2(x(cols.left), y0 + PAD + (ROW - COVER) / 2.0), vec2(COVER, COVER));
+                let cov = Rect::from_min_size(pos2(x(cols.left), y0 + PAD), vec2(cover_px, cover_px));
                 self.cover_in(ui, first_t.cover(300), cov, 0);
                 let cresp = ui.interact(cov, Id::new(("sp_pl_cover", key, ri)), Sense::click());
                 hand(&cresp);

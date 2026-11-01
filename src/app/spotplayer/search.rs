@@ -42,8 +42,13 @@ const ALL_SONGS: usize = 4;
 const ALL_ALBUMS: usize = 3;
 const ALL_ARTISTS: usize = 4;
 const ALL_PLAYLISTS: usize = 4;
-const SONG_ROW: f32 = 34.0;
-const SONG_COVER: f32 = 26.0;
+/// Songs: a cover of the setting's size (`list_cover()`, 18f) with 6 above and below.
+fn song_cover() -> f32 {
+    super::list_cover()
+}
+fn song_row() -> f32 {
+    super::list_cover() + 12.0
+}
 /// Albums and playlists: Other releases' rows.
 const RELEASE_ROW: f32 = 40.0;
 const RELEASE_COVER: f32 = 32.0;
@@ -274,17 +279,17 @@ impl App {
         };
 
         let was_focused = ctx.memory(|m| m.has_focus(id));
-        p.rect_filled(field, CornerRadius::same(2), sp::SEARCH_FIELD);
+        p.rect_filled(field, CornerRadius::same(3), sp::SEARCH_FIELD);
         if was_focused {
-            p.rect_stroke(field, CornerRadius::same(2), Stroke::new(1.0, sp::SEARCH_FIELD_FOCUS), egui::StrokeKind::Inside);
+            p.rect_stroke(field, CornerRadius::same(3), Stroke::new(1.0, sp::SEARCH_FIELD_FOCUS), egui::StrokeKind::Inside);
         }
-        let inner = Rect::from_min_max(pos2(field.min.x + 8.0, field.min.y + 1.0), pos2(field.max.x - 20.0, field.max.y - 1.0));
+        let inner = Rect::from_min_max(pos2(field.min.x + 10.0, field.min.y + 2.0), pos2(field.max.x - 28.0, field.max.y - 2.0));
         let edit = egui::TextEdit::singleline(&mut self.search_query)
             .id(id)
             .frame(egui::Frame::NONE)
-            .font(regular(10.0))
+            .font(regular(12.5))
             .text_color(sp::TEXT)
-            .hint_text(egui::RichText::new("Search songs, albums, artists").font(regular(10.0)).color(sp::TEXT_TERTIARY))
+            .hint_text(egui::RichText::new("Search songs, albums, artists").font(regular(12.5)).color(sp::TEXT_TERTIARY))
             .vertical_align(egui::Align::Center)
             .desired_width(inner.width());
         let resp = ui.put(inner, edit);
@@ -373,13 +378,13 @@ impl App {
             self.sp.focus = self.sp.search.focus_before.take().unwrap_or_default();
         }
 
-        let icon_c = pos2(field.max.x - 10.0, field.center().y);
+        let icon_c = pos2(field.max.x - 16.0, field.center().y);
         if self.search_query.is_empty() {
-            icons::paint(&p, Icon::Search, icon_c, 0.52, sp::ICON_DIM);
+            icons::paint(&p, Icon::Search, icon_c, 0.85, sp::ICON_DIM);
         } else {
-            let x = ui.interact(Rect::from_center_size(icon_c, vec2(16.0, 16.0)), Id::new("sp_search_clear"), Sense::click());
+            let x = ui.interact(Rect::from_center_size(icon_c, vec2(20.0, 20.0)), Id::new("sp_search_clear"), Sense::click());
             hand(&x);
-            icons::paint(&p, Icon::Close, icon_c, 0.5, if x.hovered() { sp::TEXT } else { sp::ICON_DIM });
+            icons::paint(&p, Icon::Close, icon_c, 0.7, if x.hovered() { sp::TEXT } else { sp::ICON_DIM });
             if x.clicked() {
                 self.search_query.clear();
             }
@@ -461,7 +466,7 @@ impl App {
             Shown::List(v) if v.is_empty() => SEE_ALL_H,
             Shown::List(v) => 6.0 + v.len() as f32 * DROP_ROW + 1.0 + SEE_ALL_H,
         };
-        let at = pos2(field.min.x, field.max.y + 1.5);
+        let at = pos2(field.min.x, field.max.y + 5.0);
         let now_uri = self.player.now.as_ref().map(|n| n.uri.clone());
         let highlight = self.sp.search.highlight;
         let mut pick: Option<Suggestion> = None;
@@ -621,7 +626,7 @@ impl App {
         // Columns of the song rows: Title after the cover and the playing gutter, then Artist and
         // Album 260 and 430 parts in of 672 across what's left before the time (the shares the
         // mockup drew before 18e, kept as the page's width changes).
-        let c_title = cov_x + SONG_COVER + 26.0;
+        let c_title = cov_x + song_cover() + 26.0;
         let col_time = rx - 24.0;
         let span = (col_time - 40.0 - c_title).max(210.0);
         let c_artist = c_title + span * (260.0 / 672.0);
@@ -643,15 +648,15 @@ impl App {
                 heading(y, "Songs");
                 y += HEADING;
                 for (k, tw) in [110.0, 106.0, 124.0, 96.0].into_iter().enumerate() {
-                    let ry = y + k as f32 * SONG_ROW;
-                    p.rect_filled(Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + 4.0), vec2(SONG_COVER, SONG_COVER)), CornerRadius::same(2), sp::FIELD);
+                    let ry = y + k as f32 * song_row();
+                    p.rect_filled(Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + 6.0), vec2(song_cover(), song_cover())), CornerRadius::same(2), sp::FIELD);
                     bar(c_title, ry + 13.5, tw);
                     bar(c_artist, ry + 13.5, 63.0);
                     bar(c_album, ry + 13.5, 77.0);
                     bar(col_time - 6.0, ry + 13.5, 21.0);
-                    line(ry + SONG_ROW);
+                    line(ry + song_row());
                 }
-                y += 4.0 * SONG_ROW + SECTION_END;
+                y += 4.0 * song_row() + SECTION_END;
                 heading(y, "Albums");
                 y += HEADING;
                 for k in 0..3 {
@@ -724,11 +729,11 @@ impl App {
             heading(y, "Songs");
             y += HEADING;
             for (i, t) in songs.iter().take(n_songs).enumerate() {
-                let ry = y + i as f32 * SONG_ROW;
-                if !vis(o.y + ry, o.y + ry + SONG_ROW) {
+                let ry = y + i as f32 * song_row();
+                if !vis(o.y + ry, o.y + ry + song_row()) {
                     continue;
                 }
-                let row = Rect::from_min_max(pos2(o.x + cov_x + SONG_COVER + 6.0, o.y + ry + 3.0), pos2(o.x + rx, o.y + ry + SONG_ROW - 3.0));
+                let row = Rect::from_min_max(pos2(o.x + cov_x + song_cover() + 6.0, o.y + ry + 3.0), pos2(o.x + rx, o.y + ry + song_row() - 3.0));
                 let resp = ui.interact(row, Id::new(("sp_search_song", i, &t.uri)), Sense::click());
                 let sel = self.sp.search.sel.as_deref() == Some(t.uri.as_str()) || self.sp.picks.has("search", i);
                 if sel {
@@ -738,26 +743,26 @@ impl App {
                 let st = sel && focus == Focus::Page;
                 let second = if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
                 let playing = now_uri.as_deref() == Some(t.uri.as_str());
-                self.cover_in(ui, t.cover(300), Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + 4.0), vec2(SONG_COVER, SONG_COVER)), 0);
+                self.cover_in(ui, t.cover(300), Rect::from_min_size(pos2(o.x + cov_x, o.y + ry + 6.0), vec2(song_cover(), song_cover())), 0);
                 if playing {
-                    icons::paint(&p, Icon::Speaker, pos2(o.x + cov_x + SONG_COVER + 13.0, o.y + ry + SONG_ROW / 2.0), 0.6, sp::accent_playing());
+                    icons::paint(&p, Icon::Speaker, pos2(o.x + cov_x + song_cover() + 13.0, o.y + ry + song_row() / 2.0), 0.6, sp::accent_playing());
                 }
-                let by = base(o.y + ry, SONG_ROW, FS_ROW);
+                let by = base(o.y + ry, song_row(), FS_ROW);
                 let title_c = if playing { sp::accent_playing() } else if st { sp::SELECTION_TEXT } else { sp::TEXT };
                 text_match(&p, o.x + c_title, by, &t.name, q, FS_ROW, title_c, c_artist - c_title - 12.0);
                 text(&p, o.x + c_artist, by, &t.artists_str(), regular(FS_ROW), second, c_album - c_artist - 12.0);
                 text(&p, o.x + c_album, by, t.album_name(), regular(FS_ROW), second, col_time - c_album - 40.0);
                 if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 22.0, o.y + ry + SONG_ROW / 2.0), 0.6, sp::accent_liked());
+                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 22.0, o.y + ry + song_row() / 2.0), 0.6, sp::accent_liked());
                 }
                 text_end(&p, o.x + col_time + 16.0, by, &clock(t.duration_ms), regular(FS_ROW), if playing { sp::accent_playing() } else { second });
-                line(ry + SONG_ROW);
+                line(ry + song_row());
                 if let Some(click) = self.song_click(&resp) {
                     picked = Some((i, click));
                 }
                 hand(&resp);
             }
-            y += n_songs as f32 * SONG_ROW;
+            y += n_songs as f32 * song_row();
             if all {
                 more(ui, y, c_title, Kind::Songs, "Show all songs", n_songs, songs.len());
                 y += SECTION_END;

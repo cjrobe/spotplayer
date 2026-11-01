@@ -1,6 +1,7 @@
 //! The seek row (progress and volume, ending at the queue dock) and the full-width control bar
 //! (transport cells, what's playing, time, format chips, then liked, shuffle and repeat). Locked
-//! mockup 01; since 18b without the queue toggle and the menu cell (37).
+//! mockup 01; since 18b without the queue toggle and the menu cell (37); since 18f what's playing
+//! is one line across the free width, the time and chips beside the toggles (02).
 //!
 //! Seeking: the thumb and the time follow the pointer in the frame that handles it. While the
 //! drag goes on, the audio follows too (live scrubbing), one seek at a time: the next goes only
@@ -168,44 +169,71 @@ impl App {
             }
         }
 
-        // What's playing: cover, title, artist · album (the cover and title open the album).
-        let mut x = r.min.x + CELL * 4.0 + 8.0;
+        // Right: liked, shuffle, repeat. Since 18b there's no queue toggle (the dock is never
+        // hidden; its rail opens it) and no menu cell (SpotPlayer ˅ in the title bar opens that menu).
+        let rx = r.max.x;
+
+        // What's playing (18f): the cover, then one line, the title and the artists after it in
+        // the gray, across the free width up to the time; the time and the format chips sit just
+        // left of the toggles. The cover and the title open the album, the artists the first artist.
         if let Some(now) = self.player.now.clone() {
+            // The chips, right to left, ending 10 short of the toggles.
+            let mut cx = rx - 4.0 - TOGGLE_PITCH * 3.0 - 10.0;
+            if let Some(a) = self.player.audio.as_ref().filter(|a| a.uri == now.uri) {
+                let codec = if a.codec.to_ascii_lowercase().contains("vorbis") { "OGG".to_string() } else { a.codec.to_uppercase() };
+                let chips = [a.kbps.map(|k| format!("{k}k")), Some(codec)];
+                for label in chips.into_iter().flatten() {
+                    let w = text_width(&p, &label, regular(9.2)) + 8.0;
+                    let chip = Rect::from_min_size(pos2(cx - w, cy - 6.8), vec2(w, 13.6));
+                    p.rect_filled(chip, CornerRadius::same(2), sp::CHIP);
+                    text(&p, chip.min.x + 4.0, cy + 3.2, &label, regular(9.2), sp::CHIP_TEXT, w);
+                    cx -= w + 4.8;
+                }
+                cx -= 10.2;
+            }
+            // The time: placed by the song's length, so it holds still while the position ticks.
+            let total = format!("/  {}", clock(now.duration_ms));
+            let time_w = text_width(&p, &clock(now.duration_ms), regular(10.0)) + 4.5 + text_width(&p, &total, regular(10.0));
+            let time_x = cx - time_w;
+            let pos = self.seek_drag.unwrap_or_else(|| self.player.position());
+            let now_t = text(&p, time_x, cy + 3.5, &clock(pos), regular(10.0), sp::TIME, 60.0);
+            text(&p, now_t.max.x + 4.5, cy + 3.5, &total, regular(10.0), sp::TIME_TOTAL, 60.0);
+
+            let x = r.min.x + CELL * 4.0 + 8.0;
             let cover = Rect::from_min_size(pos2(x, cy - 13.0), vec2(26.0, 26.0));
             self.cover_in(ui, now.cover_url.as_deref(), cover, 0);
-            let info = Rect::from_min_max(cover.min, pos2(x + 200.0, cover.max.y));
-            let open = ui.interact(info, Id::new("sp_now_open"), Sense::click());
+            let tx = x + 34.0;
+            let room = (time_x - 20.0 - tx).max(0.0);
+            let artists = now.artists_str();
+            let (title_w, artist_w) = now_line_widths(
+                text_width(&p, &now.name, regular(NOW_FS)),
+                text_width(&p, NOW_SEP, regular(NOW_FS)),
+                if artists.is_empty() { 0.0 } else { text_width(&p, &artists, regular(NOW_FS)) },
+                room,
+            );
+            let by = cy + NOW_FS * 0.35;
+            let title = text(&p, tx, by, &now.name, regular(NOW_FS), sp::TEXT, title_w + 1.0);
+            let open = ui.interact(Rect::from_min_max(cover.min, pos2(title.max.x.max(cover.max.x), cover.max.y)), Id::new("sp_now_open"), Sense::click());
             hand(&open);
             if open.clicked() {
                 if let Some(id) = now.album_id.clone() {
                     self.actions.push(Action::Go(super::super::Page::Album(id)));
                 }
             }
-            text(&p, x + 33.0, cy - 2.5, &now.name, regular(10.0), sp::TEXT, 150.0);
-            text(&p, x + 33.0, cy + 9.5, &format!("{} · {}", now.artists_str(), now.album), regular(10.0), sp::TEXT_SECONDARY, 185.0);
-            x += 222.0;
-
-            // Time, then the format chips.
-            let pos = self.seek_drag.unwrap_or_else(|| self.player.position());
-            let now_t = text(&p, x, cy + 3.5, &clock(pos), regular(10.0), sp::TIME, 60.0);
-            let total = text(&p, now_t.max.x + 4.5, cy + 3.5, &format!("/  {}", clock(now.duration_ms)), regular(10.0), sp::TIME_TOTAL, 60.0);
-            let mut cx = total.max.x + 15.0;
-            if let Some(a) = self.player.audio.as_ref().filter(|a| a.uri == now.uri) {
-                let codec = if a.codec.to_ascii_lowercase().contains("vorbis") { "OGG".to_string() } else { a.codec.to_uppercase() };
-                let chips = [Some(codec), a.kbps.map(|k| format!("{k}k"))];
-                for label in chips.into_iter().flatten() {
-                    let w = text_width(&p, &label, regular(9.2)) + 8.0;
-                    let chip = Rect::from_min_size(pos2(cx, cy - 6.8), vec2(w, 13.6));
-                    p.rect_filled(chip, CornerRadius::same(2), sp::CHIP);
-                    text(&p, chip.min.x + 4.0, cy + 3.2, &label, regular(9.2), sp::CHIP_TEXT, w);
-                    cx += w + 4.8;
+            if artist_w > 0.0 {
+                let sep = text(&p, title.max.x, by, NOW_SEP, regular(NOW_FS), sp::TEXT_SECONDARY, 40.0);
+                let a = text(&p, sep.max.x, by, &artists, regular(NOW_FS), sp::TEXT_SECONDARY, artist_w + 1.0);
+                let artist_id = now.artists.iter().find_map(|(_, id)| id.clone());
+                if let Some(id) = artist_id {
+                    let resp = ui.interact(Rect::from_min_max(pos2(a.min.x, cover.min.y), pos2(a.max.x, cover.max.y)), Id::new("sp_now_artist"), Sense::click());
+                    hand(&resp);
+                    if resp.clicked() {
+                        self.actions.push(Action::Go(super::super::Page::Artist(id)));
+                    }
                 }
             }
         }
 
-        // Right: liked, shuffle, repeat. Since 18b there's no queue toggle (the dock is never
-        // hidden; its rail opens it) and no menu cell (SpotPlayer ˅ in the title bar opens that menu).
-        let rx = r.max.x;
         let liked = self.player.liked == Some(true);
         let repeat_on = self.player.repeat != Repeat::Off;
         // On TopPlayer's 26.4 pitch, 4 in from the edge; glyphs about 12 points.
@@ -240,11 +268,61 @@ impl App {
     }
 }
 
+/// The now-playing line's text size (18f, up from two lines at 10) and the separator between the
+/// title and the artists.
+const NOW_FS: f32 = 12.5;
+const NOW_SEP: &str = " · ";
+/// The artists keep at least this much before the title gives way.
+const ARTIST_MIN: f32 = 60.0;
+
+/// The widths the title and the artists get in `room` (0 for the artists: left out). The artists
+/// give way first, down to `ARTIST_MIN` (or their own width if less); then the title. With too
+/// little room for both, the title alone.
+fn now_line_widths(title: f32, sep: f32, artists: f32, room: f32) -> (f32, f32) {
+    if artists <= 0.0 {
+        return (title.min(room), 0.0);
+    }
+    if title + sep + artists <= room {
+        return (title, artists);
+    }
+    let keep = artists.min(ARTIST_MIN);
+    if title + sep + keep <= room {
+        return (title, room - title - sep);
+    }
+    let t = room - sep - keep;
+    if t >= 60.0 {
+        (t, keep)
+    } else {
+        (title.min(room), 0.0)
+    }
+}
+
 /// A stable id for a control-bar toggle (the heart changes icon when it's liked).
 fn icon_id(icon: Icon) -> u8 {
     match icon {
         Icon::Heart | Icon::HeartOutline => 0,
         Icon::Shuffle => 1,
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::now_line_widths;
+
+    #[test]
+    fn now_line_gives_way_artists_first() {
+        // Room for everything.
+        assert_eq!(now_line_widths(100.0, 10.0, 80.0, 400.0), (100.0, 80.0));
+        // The artists shrink first, the title stays whole.
+        assert_eq!(now_line_widths(100.0, 10.0, 200.0, 250.0), (100.0, 140.0));
+        // Down to 60 for the artists, then the title shrinks.
+        assert_eq!(now_line_widths(300.0, 10.0, 200.0, 250.0), (180.0, 60.0));
+        // Short artists keep their own width.
+        assert_eq!(now_line_widths(300.0, 10.0, 40.0, 250.0), (200.0, 40.0));
+        // Too narrow for both: the title alone.
+        assert_eq!(now_line_widths(300.0, 10.0, 200.0, 100.0), (100.0, 0.0));
+        // No artists.
+        assert_eq!(now_line_widths(300.0, 10.0, 0.0, 250.0), (250.0, 0.0));
     }
 }

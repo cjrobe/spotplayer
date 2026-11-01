@@ -252,7 +252,8 @@ struct World {
     /// Playlists with their track ids. SAVE in the queue adds one (`CreatePlaylist`, then
     /// `AddToPlaylist`), so the new playlist shows in the sidebar like a real library write.
     playlists: Mutex<Vec<(Playlist, Vec<String>)>>,
-    folders: Vec<Folder>,
+    /// The library's folders; 18f's folder menus change them (nothing reaches Spotify).
+    folders: Mutex<Vec<Folder>>,
     start: CNow,
     sim: Mutex<Sim>,
     history: Vec<CPlayed>,
@@ -598,7 +599,7 @@ impl World {
             saved_albums: Mutex::new(c.saved_albums.iter().map(|s| s.album_id.clone()).chain(padded).collect()),
             liked: Mutex::new(liked),
             playlists: Mutex::new(playlists),
-            folders,
+            folders: Mutex::new(folders),
             start: c.now_playing,
             sim: Mutex::new(Sim::default()),
             history,
@@ -1014,7 +1015,7 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
         Req::UserPlaylists(id) => Resp::UserPlaylists { user_id: id.clone(), playlists: Vec::new() },
         Req::Playlists => Resp::Playlists { list: w.playlist_list(), rootlist: false },
         Req::PlaylistsWeb => Resp::PlaylistsWeb(w.playlist_list()),
-        Req::Rootlist => Resp::Folders(w.folders.clone()),
+        Req::Rootlist => Resp::Folders(w.folders.lock().unwrap().clone()),
         Req::PlaylistMeta(id) => Resp::PlaylistMeta(w.playlist(id).map(|(p, _)| p.clone()).ok_or("no such playlist")?),
         Req::PlaylistTracks(id) => {
             let (_, ids) = w.playlist(id).ok_or("no such playlist")?;
@@ -1175,6 +1176,60 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
             p.tracks = Some(TracksRef { total: ids.len() as u32 });
             Resp::PlaylistChanged(id.clone())
         }
+        // 18f: folders and playlist edits change the fake library, as Spotify's rootlist would:
+        // a new folder goes to the top, deleting one leaves its playlists in the library.
+        Req::FolderCreate { name, playlists } => {
+            let mut folders = w.folders.lock().unwrap();
+            for f in folders.iter_mut() {
+                f.playlists.retain(|p| !playlists.contains(p));
+            }
+            let id = format!("fakefolder{:03}", folders.len());
+            folders.insert(0, Folder { id, name: name.clone(), playlists: playlists.clone() });
+            Resp::RootlistChanged
+        }
+        Req::FolderRename { id, name } => {
+            let mut folders = w.folders.lock().unwrap();
+            folders.iter_mut().find(|f| &f.id == id).ok_or("no such folder")?.name = name.clone();
+            Resp::RootlistChanged
+        }
+        Req::FolderDelete(id) => {
+            let mut folders = w.folders.lock().unwrap();
+            let before = folders.len();
+            folders.retain(|f| &f.id != id);
+            if folders.len() == before {
+                return Err("no such folder".into());
+            }
+            Resp::RootlistChanged
+        }
+        Req::FolderMove { playlist, folder } => {
+            let mut folders = w.folders.lock().unwrap();
+            for f in folders.iter_mut() {
+                f.playlists.retain(|p| p != playlist);
+            }
+            if let Some(fid) = folder {
+                folders.iter_mut().find(|f| &f.id == fid).ok_or("no such folder")?.playlists.push(playlist.clone());
+            }
+            Resp::RootlistChanged
+        }
+        Req::UpdatePlaylist { id, name, description, public, collaborative } => {
+            let mut list = w.playlists.lock().unwrap();
+            let (p, _) = list.iter_mut().find(|(p, _)| &p.id == id).ok_or("no such playlist")?;
+            p.name = name.clone();
+            p.description = Some(description.clone()).filter(|d| !d.is_empty());
+            if let Some(public) = public {
+                p.public = Some(*public);
+            }
+            p.collaborative = Some(*collaborative && p.public != Some(true));
+            Resp::PlaylistChanged(id.clone())
+        }
+        Req::UnfollowPlaylist(id) => {
+            w.playlists.lock().unwrap().retain(|(p, _)| &p.id != id);
+            for f in w.folders.lock().unwrap().iter_mut() {
+                f.playlists.retain(|p| p != id);
+            }
+            Resp::PlaylistChanged(id.clone())
+        }
+        Req::SetPlaylistImage { id, .. } => Resp::PlaylistChanged(id.clone()),
         Req::WarmMeta(_) | Req::SaveRecentSearches(_) | Req::RemoveRecentSearches(_) | Req::RemoveFromPlaylist { .. } => Resp::Done,
         other => return Err(format!("not in the sample catalog ({other:?})")),
     })
