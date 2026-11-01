@@ -23,6 +23,18 @@ static CONTROL_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub fn control_arrived() {
     *CONTROL_AT.lock().unwrap() = Some(Instant::now());
+    CONTROL_PENDING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A control command arrived and no frame has been asked for it yet.
+static CONTROL_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a control command is waiting for its frame (and clears it). The shell paints for it
+/// at once, as it does for the window's own input events, instead of at the next frame-limit
+/// slot: otherwise a command arriving just after a paint (a click's release right after its
+/// press) waits up to one slot (7 ms at 144 fps) that a real click never waits.
+pub fn take_control_pending() -> bool {
+    CONTROL_PENDING.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn control_recent(window: std::time::Duration) -> bool {
@@ -91,4 +103,15 @@ pub fn save_shot(path: PathBuf, pixels: Vec<u32>, width: u32, height: u32) {
             log::warn!("[perf] screenshot {}: {e}", path.display());
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    /// A control command asks for one immediate frame: the flag is taken once.
+    #[test]
+    fn control_command_asks_for_one_frame() {
+        super::control_arrived();
+        assert!(super::take_control_pending());
+        assert!(!super::take_control_pending());
+    }
 }

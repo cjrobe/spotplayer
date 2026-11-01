@@ -505,6 +505,13 @@ impl<A: UiApp> ApplicationHandler<UserEvent> for Shell<A> {
 
     fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {
         match event {
+            UserEvent::Repaint { .. } if crate::perf::take_control_pending() => {
+                // Scripted input (the control channel) is painted like the window's own input
+                // events (`window_event`): at once, not at the next frame-limit slot.
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
             UserEvent::Repaint { when } => {
                 let earliest =
                     self.last_paint + Duration::from_secs_f64(1.0 / self.effective_fps() as f64);
