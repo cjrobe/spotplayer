@@ -385,7 +385,7 @@ impl App {
                     }
                     // Liked Songs are all liked: the heart only says something on a playlist.
                     if !liked && t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 34.0, ty + ROW / 2.0), 0.75, if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                        icons::paint(&p, Icon::Heart, pos2(x(cols.col_time) - 34.0, ty + ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                     }
                     let time_c = if playing { sp::ACCENT_PLAYING } else { second };
                     text_end(&p, x(cols.col_time) + 22.0, base, &clock(t.duration_ms), regular(12.5), time_c);

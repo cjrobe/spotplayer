@@ -3,8 +3,9 @@
 //! frame), with every color from `theme::sp`.
 //!
 //! Layout, in egui panel order (each panel takes what the earlier ones left):
-//! title bar (top, 40) · control bar (bottom, full width, 56) · dock (right, 334, when it's
-//! open: History, Queue or Lyrics) · seek row (bottom, 28, so it ends at the dock) · sidebar (left, 211) · page.
+//! title bar (top, 40) · control bar (bottom, full width, 56) · dock (right, 334: History, Queue
+//! or Lyrics; or its 44-point rail when collapsed, never hidden) · seek row (bottom, 28, so it
+//! ends at the dock) · sidebar (left, 211) · page.
 //! SpotPlayer's pages: Albums (`albums.rs`), playlists and Liked Songs (`playlist.rs`), Artists
 //! and an artist's page (`artists.rs`), a release opened as a page (`release.rs`), search
 //! results (`search.rs`, which also draws the title bar's search field and its dropdown),
@@ -33,12 +34,17 @@ use egui::{pos2, vec2, Color32, CornerRadius, CursorIcon, FontId, Frame, Id, Pai
 use super::theme::{self, sp};
 use super::{App, Page, LIKED};
 use icons::Icon;
+pub(super) use dock::DockTab;
 pub(super) use notices::status_left;
 
 pub const TITLE_H: f32 = 40.0;
 pub const SIDEBAR_W: f32 = 210.0;
 pub const DOCK_W: f32 = 330.0;
 pub const DOCK_EDGE: f32 = 4.0;
+/// The dock collapsed to its rail: the edge, then the tabs' icons (37).
+pub const RAIL_W: f32 = 44.0;
+/// The collapse cell at the right end of the dock's tab bar (38).
+pub const COLLAPSE_W: f32 = 32.0;
 pub const SEEK_H: f32 = 28.0;
 pub const CONTROLS_H: f32 = 56.0;
 /// How close to the window edge the pointer must be to resize (frameless window).
@@ -76,6 +82,13 @@ pub struct State {
 }
 
 impl State {
+    /// A fresh state with the dock as the settings left it: collapsed to its rail or not.
+    pub fn with_dock(collapsed: bool) -> Self {
+        let mut s = Self::default();
+        s.dock.collapsed = collapsed;
+        s
+    }
+
     /// The Albums view's batch answered (or failed): the next one can go.
     pub fn albums_batch_done(&mut self) {
         self.albums.batch_at = None;
@@ -225,8 +238,16 @@ impl App {
             .show_separator_line(false)
             .frame(fill(sp::SURFACE_CONTROLS))
             .show(ui, |ui| self.sp_control_bar(ui));
-        // The dock: History, Queue or Lyrics (Nanofy's side panel, queue or lyrics).
-        if self.side.is_some() {
+        // The dock: History, Queue or Lyrics (Nanofy's side panel, queue or lyrics), or its rail.
+        // Never hidden (18b).
+        if self.sp.dock.collapsed {
+            egui::Panel::right("sp_dock_rail")
+                .exact_size(RAIL_W)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(fill(sp::SURFACE_BAR))
+                .show(ui, |ui| self.sp_dock_rail(ui));
+        } else {
             egui::Panel::right("sp_dock")
                 .exact_size(DOCK_W + DOCK_EDGE)
                 .resizable(false)
@@ -378,7 +399,7 @@ impl App {
         }
     }
 
-    /// The app menu under "SpotPlayer ˅" (and the control bar's ☰).
+    /// The app menu under "SpotPlayer ˅".
     fn sp_app_menu(&mut self, ctx: &egui::Context) {
         let Some(at) = self.sp.app_menu else { return };
         let items = ["Settings", "Lyrics", "Play history", "Quit"];
@@ -483,10 +504,12 @@ impl App {
                     || (page == Page::Artists && matches!(current, Page::Artist(_)))
                     || (page == Page::Albums && matches!(&current, Page::Album(id) if self.saved_albums.iter().any(|a| &a.id == id)));
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
+                // Liked Songs plays from here (41): a play button in the count's place on hover.
+                let play = (page == Page::Liked).then(|| sidebar_play_button(ui, rect, &resp, "liked"));
                 let p = ui.painter();
                 if on {
                     p.rect_filled(rect, CornerRadius::ZERO, sp::SELECTION_INACTIVE);
-                } else if resp.hovered() {
+                } else if resp.contains_pointer() {
                     p.rect_filled(rect, CornerRadius::ZERO, sp::SURFACE_CELL);
                 }
                 hand(&resp);
@@ -496,7 +519,12 @@ impl App {
                     Page::Liked => "liked",
                     _ => "",
                 });
-                if from_here {
+                if let Some(play) = play.filter(|b| b.shown) {
+                    icons::paint(p, Icon::Play, play.at, 0.7, sp::TEXT);
+                    if play.clicked {
+                        self.sp_sidebar_play(None);
+                    }
+                } else if from_here {
                     icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::ACCENT_PLAYING);
                 } else if count > 0 {
                     text_end(p, rect.max.x - 16.0, rect.min.y + 21.0, &thousands(count), regular(12.0), sp::TEXT_TERTIARY);
@@ -545,23 +573,55 @@ impl App {
         let w = SIDEBAR_W;
         let on = matches!(current, Page::Playlist(c) if c == id);
         let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
+        let play = sidebar_play_button(ui, rect, &resp, id);
         let p = ui.painter();
         if on {
             p.rect_filled(rect, CornerRadius::ZERO, sp::SELECTION_INACTIVE);
-        } else if resp.hovered() {
+        } else if resp.contains_pointer() {
             p.rect_filled(rect, CornerRadius::ZERO, sp::SURFACE_CELL);
         }
         hand(&resp);
         let ix = rect.min.x + 28.0 + indent;
         icons::paint(p, Icon::Playlist, pos2(ix, rect.center().y), 0.85, if on { sp::TEXT } else { sp::ICON_DIM });
         let playing = playing_from == Some(id);
-        text(p, ix + 20.0, rect.min.y + 20.0, &name, regular(13.0), if on { sp::TEXT } else { sp::NAV_PLAYLIST }, rect.max.x - ix - if playing { 52.0 } else { 34.0 });
-        if playing {
+        text(p, ix + 20.0, rect.min.y + 20.0, &name, regular(13.0), if on { sp::TEXT } else { sp::NAV_PLAYLIST }, rect.max.x - ix - if playing || play.shown { 52.0 } else { 34.0 });
+        if play.shown {
+            icons::paint(p, Icon::Play, play.at, 0.7, sp::TEXT);
+        } else if playing {
             icons::paint(p, Icon::Speaker, pos2(rect.max.x - 22.0, rect.center().y), 0.75, sp::ACCENT_PLAYING);
         }
-        if resp.clicked() {
+        if play.clicked {
+            self.sp_sidebar_play(Some(id));
+        } else if resp.clicked() {
             self.go_main(Page::Playlist(id.to_string()));
         }
+    }
+
+    /// The sidebar's play button (41): Liked Songs (`None`) or a playlist from its start, in its
+    /// own order, without leaving the page. The same play as the list page's Play with nothing
+    /// sorted or filtered: a playlist as its context, Liked Songs as a list of songs (as Nanofy did).
+    fn sp_sidebar_play(&mut self, playlist: Option<&str>) {
+        let target = match playlist {
+            Some(id) => {
+                let uri = self.playlists.iter().find(|p| p.id == id).map(|p| p.uri.clone()).filter(|u| !u.is_empty()).unwrap_or_else(|| format!("spotify:playlist:{id}"));
+                super::PlayTarget::Context { uri, track_uri: None, index: None, shuffle: false }
+            }
+            None => {
+                self.request_once(LIKED, crate::api::Req::Liked);
+                let uris: Vec<String> = self.lists.get(LIKED).map(|l| l.tracks.iter().map(|t| t.uri.clone()).collect()).unwrap_or_default();
+                if uris.is_empty() {
+                    return;
+                }
+                super::PlayTarget::Tracks { uris, index: Some(0), shuffle: false, context: None }
+            }
+        };
+        self.play(target);
+        // What's playing comes from that list, wherever the page is (the sidebar's speaker and
+        // the dock's "Playing from" read it).
+        self.last_play_page = Some(match playlist {
+            Some(id) => Page::Playlist(id.to_string()),
+            None => Page::Liked,
+        });
     }
 
     /// The source that's playing, as the sidebar knows it: a playlist id or "liked".
@@ -597,6 +657,24 @@ impl App {
         }
         self.sp.artist_count
     }
+}
+
+/// The sidebar row's play button: where it sits, whether it shows (the row or the button is
+/// hovered) and whether it was clicked. Added after the row, so it takes the click.
+struct SidebarPlay {
+    at: Pos2,
+    shown: bool,
+    clicked: bool,
+}
+
+fn sidebar_play_button(ui: &mut Ui, row: Rect, row_resp: &egui::Response, salt: &str) -> SidebarPlay {
+    let at = pos2(row.max.x - 22.0, row.center().y);
+    let resp = ui.interact(Rect::from_center_size(at, vec2(26.0, 26.0)), Id::new(("sp_sidebar_play", salt)), Sense::click());
+    let shown = row_resp.contains_pointer() || resp.hovered();
+    if shown {
+        hand(&resp);
+    }
+    SidebarPlay { at, shown, clicked: resp.clicked() }
 }
 
 /// "LIBRARY", "PLAYLISTS": the small gray section label, with an optional icon button at the

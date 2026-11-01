@@ -17,6 +17,8 @@ pub enum Icon {
     Heart,
     HeartOutline,
     Queue,
+    /// The dock's Lyrics tab on its rail (37): lines of words and a note.
+    Lyrics,
     Search,
     Menu,
     Volume,
@@ -115,6 +117,13 @@ pub fn paint(p: &Painter, icon: Icon, c: Pos2, s: f32, color: Color32) {
             line(&[(-9.0, 0.0), (2.0, 0.0)], 1.8);
             line(&[(-9.0, 6.0), (2.0, 6.0)], 1.8);
             fill(&[(4.0, 2.0), (10.0, 6.0), (4.0, 10.0)]);
+        }
+        Icon::Lyrics => {
+            line(&[(-9.0, -6.0), (3.0, -6.0)], 1.8);
+            line(&[(-9.0, 0.0), (0.0, 0.0)], 1.8);
+            line(&[(-9.0, 6.0), (-2.0, 6.0)], 1.8);
+            line(&[(7.5, 6.5), (7.5, -5.5), (10.5, -3.5)], 1.6);
+            dot(5.3, 6.6, 2.4);
         }
         Icon::Search => {
             ring(-2.0, -2.0, 6.0, 1.8);

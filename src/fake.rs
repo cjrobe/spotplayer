@@ -13,6 +13,8 @@
 //! followed artists come back empty, and Connect waits on a browser that never answers.
 //! `--fake-releases <n>` gives the artist that's playing at launch `n` more releases you haven't
 //! saved (an artist with a long discography, for the artist page's request batching).
+//! `--fake-artists <n>` pads the Artists index to `n` (the live library's shape: about half of the
+//! added artists followed, the rest there through one saved album each).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -81,7 +83,8 @@ pub fn init_from_args(args: &[String]) {
         let _ = PROFILE.set(p);
     }
     let releases = flag("--fake-releases").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
-    match World::load(dir.clone(), liked, albums, releases) {
+    let artists = flag("--fake-artists").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    match World::load(dir.clone(), liked, albums, releases, artists) {
         Ok(w) => {
             let _ = WORLD.set(w);
         }
@@ -201,6 +204,8 @@ struct CTrack {
 #[derive(Deserialize)]
 struct CSaved {
     album_id: String,
+    #[serde(default)]
+    added_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -238,6 +243,8 @@ struct World {
     artists: Vec<Artist>,
     followed: Mutex<HashSet<String>>,
     saved_albums: Mutex<Vec<String>>,
+    /// When each saved album was saved (the catalog's dates; padding is older).
+    album_added: HashMap<String, String>,
     /// (track id, date added), most recent first.
     liked: Mutex<Vec<(String, String)>>,
     /// Playlists with their track ids. SAVE in the queue adds one (`CreatePlaylist`, then
@@ -255,7 +262,7 @@ fn image_at(path: &str, size: u32) -> Image {
 }
 
 impl World {
-    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize, pad_releases: usize) -> Result<Self, String> {
+    fn load(dir: PathBuf, pad_liked: usize, pad_albums: usize, pad_releases: usize, pad_artists: usize) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join("catalog.json")).map_err(|e| e.to_string())?;
         let c: Catalog = serde_json::from_str(&text).map_err(|e| e.to_string())?;
         let artist_ref = |id: &str| {
@@ -416,8 +423,7 @@ impl World {
                 ..Default::default()
             });
         }
-        let album_index = albums.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
-        let artists = c
+        let mut artists: Vec<Artist> = c
             .artists
             .iter()
             .map(|a| Artist {
@@ -428,6 +434,77 @@ impl World {
                 ..Default::default()
             })
             .collect();
+        let mut followed: HashSet<String> = c.artists.iter().filter(|a| a.followed).map(|a| a.id.clone()).collect();
+        let mut album_added: HashMap<String, String> = c.saved_albums.iter().filter_map(|s| Some((s.album_id.clone(), s.added_at.clone()?))).collect();
+        // Padding for the Artists index (`--fake-artists`): new artists after the catalog's, every
+        // other one followed; the rest (and every fourth followed one) with a saved album of eight
+        // songs, saved before the catalog's albums.
+        let index_now = c
+            .artists
+            .iter()
+            .filter(|a| a.followed || c.saved_albums.iter().any(|s| c.albums.iter().any(|al| al.id == s.album_id && al.artist_ids.contains(&a.id))))
+            .count();
+        for k in 0..pad_artists.saturating_sub(index_now) {
+            let model = &c.artists[k % c.artists.len()];
+            let id = format!("padart{k:016}");
+            let name = format!("Sample Artist {}", k + 1);
+            let artist = ArtistRef { id: Some(id.clone()), name: name.clone(), uri: Some(format!("spotify:artist:{id}")) };
+            artists.push(Artist { id: id.clone(), name, uri: format!("spotify:artist:{id}"), images: vec![image_at(&model.image, 320)], ..Default::default() });
+            let follows = k % 2 == 0;
+            if follows {
+                followed.insert(id.clone());
+            }
+            if follows && k % 4 != 0 {
+                continue;
+            }
+            let aid = format!("padaa{k:017}");
+            let shape = albums[k % base].clone();
+            let r = AlbumRef {
+                id: Some(aid.clone()),
+                name: format!("Sample Record {}", k + 1),
+                uri: Some(format!("spotify:album:{aid}")),
+                images: shape.images.clone(),
+                artists: vec![artist.clone()],
+                release_date: Some(format!("{}", 1995 + k % 30)),
+                total_tracks: Some(8),
+                album_type: Some("album".into()),
+            };
+            let items: Vec<Track> = (0..8)
+                .map(|n| {
+                    let tid = format!("at{k:010}{n:010}");
+                    let t = Track {
+                        id: Some(tid.clone()),
+                        uri: format!("spotify:track:{tid}"),
+                        name: format!("Track {}", n + 1),
+                        duration_ms: 150_000 + ((k * 13 + n * 7) % 120) as u32 * 1000,
+                        artists: vec![artist.clone()],
+                        album: Some(r.clone()),
+                        track_number: Some(n as u32 + 1),
+                        is_playable: Some(true),
+                        kind: Some("track".into()),
+                        ..Default::default()
+                    };
+                    tracks.insert(tid, t.clone());
+                    t
+                })
+                .collect();
+            albums.push(Album {
+                id: aid.clone(),
+                name: r.name.clone(),
+                uri: format!("spotify:album:{aid}"),
+                images: r.images,
+                artists: vec![artist],
+                release_date: r.release_date,
+                total_tracks: Some(8),
+                album_type: Some("album".into()),
+                tracks: Some(Paging { total: 8, items, next: None }),
+                ..Default::default()
+            });
+            // Older than the catalog's, a day apart.
+            album_added.insert(aid.clone(), (chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap() - chrono::Days::new(k as u64)).to_string());
+            padded.push(aid);
+        }
+        let album_index = albums.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         let mut liked: Vec<(String, String)> = c.liked.iter().map(|l| (l.track_id.clone(), l.added_at.clone())).collect();
         // Padding for the perf runs: more liked songs, older than the real ones, on the catalog's albums.
         let mut n = 0;
@@ -490,7 +567,8 @@ impl World {
             album_index,
             albums,
             artists,
-            followed: Mutex::new(c.artists.iter().filter(|a| a.followed).map(|a| a.id.clone()).collect()),
+            followed: Mutex::new(followed),
+            album_added,
             saved_albums: Mutex::new(c.saved_albums.iter().map(|s| s.album_id.clone()).chain(padded).collect()),
             liked: Mutex::new(liked),
             playlists: Mutex::new(playlists),
@@ -932,7 +1010,7 @@ pub fn exec(req: &Req, ui: &UiTx) -> Result<Resp, String> {
                 saved
                     .iter()
                     .filter_map(|id| w.album(id))
-                    .map(|a| Album { tracks: None, ..a.clone() })
+                    .map(|a| Album { tracks: None, added_at: w.album_added.get(&a.id).cloned(), ..a.clone() })
                     .collect(),
             )
         }

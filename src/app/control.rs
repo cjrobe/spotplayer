@@ -553,17 +553,20 @@ impl App {
             }
             "side" => {
                 match s(cmd, "tab") {
+                    // The dock is never hidden (18b): queue and lyrics open it, none collapses it
+                    // to its rail.
                     Some("queue") => {
-                        if self.side != Some(SideTab::Queue) {
-                            self.toggle_side(SideTab::Queue)
+                        if self.side != Some(SideTab::Queue) || self.sp.dock.collapsed {
+                            let tab = if self.queue_recent { super::spotplayer::DockTab::History } else { super::spotplayer::DockTab::Queue };
+                            self.sp_dock_show(tab)
                         }
                     }
                     Some("lyrics") => {
-                        if self.side != Some(SideTab::Lyrics) {
-                            self.toggle_side(SideTab::Lyrics)
+                        if self.side != Some(SideTab::Lyrics) || self.sp.dock.collapsed {
+                            self.sp_dock_show(super::spotplayer::DockTab::Lyrics)
                         }
                     }
-                    Some("none") | None => self.side = None,
+                    Some("none") | None => self.sp_dock_collapse(),
                     _ => return err("tab debe ser queue, lyrics o none"),
                 }
                 ok()
@@ -1904,6 +1907,7 @@ impl App {
             "lyrics_for": self.lyrics_for,
             "lyrics_loading": self.lyrics_loading,
             "side": self.side.map(|t| match t { SideTab::Queue => "queue", SideTab::Lyrics => "lyrics" }),
+            "dock_collapsed": self.sp.dock.collapsed,
             "playlists": playlists,
             "playlists_loaded": self.playlists_loaded,
             "playlists_source": self.playlists_source,
@@ -1925,6 +1929,7 @@ impl App {
             "sp_search": self.sp.search.control_state(),
             // SpotPlayer's Queue tab, by part: names in order, and the selected row.
             "sp_queue": self.queue_control_state(),
+            "sp_artists": self.artists_control_state(),
             "folders": self.folders.iter().map(|f| json!({"id": f.id, "name": f.name, "playlists": f.playlists})).collect::<Vec<_>>(),
             "settings": serde_json::to_value(&self.settings).unwrap_or(Value::Null),
             "draft_dirty": self.draft != self.settings,

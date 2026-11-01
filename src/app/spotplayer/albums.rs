@@ -411,7 +411,7 @@ impl App {
                 text(&p, name.max.x + 8.0, ty + 18.5, &format!("with {}", others.join(", ")), regular(12.5), if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, (col_time - 60.0 - name.max.x).max(0.0));
             }
             if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                icons::paint(&p, Icon::Heart, pos2(col_time - 34.0, ty + ROW / 2.0), 0.75, if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                icons::paint(&p, Icon::Heart, pos2(col_time - 34.0, ty + ROW / 2.0), 0.75, sp::ACCENT_LIKED);
             }
             let time_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY };
             text_end(&p, col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), time_c);

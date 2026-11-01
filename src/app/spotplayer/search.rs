@@ -743,7 +743,7 @@ impl App {
                 text(&p, o.x + c_artist, base, &t.artists_str(), regular(12.5), second, c_album - c_artist - 16.0);
                 text(&p, o.x + c_album, base, t.album_name(), regular(12.5), second, col_time - c_album - 60.0);
                 if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, o.y + ry + SONG_ROW / 2.0), 0.75, if st { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                    icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, o.y + ry + SONG_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                 }
                 text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else { second });
                 line(ry + SONG_ROW);

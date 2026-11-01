@@ -197,6 +197,10 @@ pub struct Settings {
     pub media_keys: bool,
     /// Muestra el panel de letras al arrancar.
     pub lyrics_open: bool,
+    /// SpotPlayer's dock: the tab it shows (0 History, 1 Queue, 2 Lyrics) and whether it's
+    /// collapsed to its rail. Kept on exit; the first launch opens it on Queue.
+    pub dock_tab: u8,
+    pub dock_collapsed: bool,
     /// Client ID de una app de desarrollador propia, opcional («Avanzado» en Ajustes): solo para
     /// que las lecturas de la Web API usen su cuota. Nanofy no la necesita.
     pub client_id: String,
@@ -277,6 +281,8 @@ impl Default for Settings {
             fps_cap: 144,
             media_keys: true,
             lyrics_open: false,
+            dock_tab: 1,
+            dock_collapsed: false,
             // Client ID incluido al compilar (variable NANOFY_CLIENT_ID), para repartir Nanofy
             // sin que cada persona tenga que crear su app de desarrollador.
             client_id: option_env!("NANOFY_CLIENT_ID").unwrap_or("").to_string(),

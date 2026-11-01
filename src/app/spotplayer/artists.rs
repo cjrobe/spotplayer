@@ -1,6 +1,9 @@
 //! Artists (slice 10, locked mockups 04, 05 and 06). Your library is saved artists plus saved
 //! albums, so the Artists page is the combined index (followed artists and everyone on a saved
-//! album, "The" ignored) beside the page of the artist picked in it:
+//! album, "The" ignored) beside the page of the artist picked in it. Under the index's filter
+//! (18b, mockups 39 and 40): a sort as Albums' (Name, Recently added: the newest of their saved
+//! albums or liked songs, Most liked songs, Most albums; ties by name) and Followed, which keeps
+//! only the artists you follow. The count is what the list shows.
 //!
 //! - Liked songs by the artist, most recently liked first: five, then Show all under the last.
 //! - Saved albums: the Albums page's bands, with a smaller sleeve and without the artist's name.
@@ -29,7 +32,8 @@ use crate::api::Req;
 use crate::model::{Album, AlbumRef, ReleaseGroups, Track};
 
 const INDEX_W: f32 = 236.0;
-const INDEX_TOP: f32 = 84.0;
+/// From the index's top to its list: title, filter, then the sort and Followed (39).
+const INDEX_TOP: f32 = 114.0;
 const INDEX_ROW: f32 = 40.0;
 /// The artist's own header, at the top of the page (it scrolls away).
 const HEADER: f32 = 92.0;
@@ -101,6 +105,33 @@ impl Order {
     }
 }
 
+/// How the index is sorted (39). Ties fall back to Name.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum IndexSort {
+    /// "The" ignored.
+    #[default]
+    Name,
+    /// The newest of their saved albums or liked songs first.
+    Recent,
+    /// Most liked songs.
+    Liked,
+    /// Most saved albums.
+    Albums,
+}
+
+impl IndexSort {
+    pub(in crate::app) const ALL: [IndexSort; 4] = [IndexSort::Name, IndexSort::Recent, IndexSort::Liked, IndexSort::Albums];
+
+    pub(in crate::app) fn label(self) -> &'static str {
+        match self {
+            IndexSort::Name => "Name",
+            IndexSort::Recent => "Recently added",
+            IndexSort::Liked => "Most liked songs",
+            IndexSort::Albums => "Most albums",
+        }
+    }
+}
+
 /// What's selected on the artist page (one blue band at most).
 #[derive(Clone, PartialEq, Debug)]
 enum Sel {
@@ -121,6 +152,51 @@ struct IndexEntry {
     albums: usize,
     /// A picture already known from the followed-artists list.
     image: Option<String>,
+    followed: bool,
+    /// Their liked songs, and the newest date among those and their saved albums (`IndexStats`).
+    liked: usize,
+    newest: String,
+}
+
+/// Per artist: liked songs and the newest date added, from Liked Songs and the saved albums.
+fn index_stats(liked: &[Track], saved: &[Album]) -> HashMap<String, (usize, String)> {
+    let mut out: HashMap<String, (usize, String)> = HashMap::new();
+    for t in liked {
+        for a in &t.artists {
+            let Some(id) = a.id.as_ref() else { continue };
+            let e = out.entry(id.clone()).or_default();
+            e.0 += 1;
+            if let Some(d) = t.added_at.as_deref().filter(|d| *d > e.1.as_str()) {
+                e.1 = d.to_string();
+            }
+        }
+    }
+    for al in saved {
+        let Some(d) = al.added_at.as_deref() else { continue };
+        for a in &al.artists {
+            let Some(id) = a.id.as_ref() else { continue };
+            let e = out.entry(id.clone()).or_default();
+            if d > e.1.as_str() {
+                e.1 = d.to_string();
+            }
+        }
+    }
+    out
+}
+
+/// The index rows shown, in order: `order` is the index in name order; the filter (lowercase),
+/// Followed, then the sort, which is stable, so ties keep name order.
+fn index_order(index: &[IndexEntry], filter: &str, followed: bool, sort: IndexSort) -> Vec<usize> {
+    let mut shown: Vec<usize> = (0..index.len())
+        .filter(|&i| (!followed || index[i].followed) && (filter.is_empty() || index[i].name.to_lowercase().contains(filter)))
+        .collect();
+    match sort {
+        IndexSort::Name => {}
+        IndexSort::Recent => shown.sort_by(|&a, &b| index[b].newest.cmp(&index[a].newest)),
+        IndexSort::Liked => shown.sort_by_key(|&i| std::cmp::Reverse(index[i].liked)),
+        IndexSort::Albums => shown.sort_by_key(|&i| std::cmp::Reverse(index[i].albums)),
+    }
+    shown
 }
 
 #[derive(Default)]
@@ -128,11 +204,19 @@ pub struct ArtistsState {
     /// The artist the Artists page shows: the last one opened.
     pub current: Option<String>,
     pub filter: String,
+    /// The index's sort and Followed (39, 40), kept while the app runs as Albums keeps its sort.
+    pub sort: IndexSort,
+    pub followed_only: bool,
+    sort_menu: bool,
     index: Vec<IndexEntry>,
     index_key: (usize, usize, String, String),
-    /// Indices into `index` that pass the filter.
+    /// What the liked counts and dates were worked out from: (index key, Liked Songs' gen, length).
+    stats_key: ((usize, usize, String, String), u64, usize),
+    /// Indices into `index` that pass the filter and Followed, in the sort's order.
     shown: Vec<usize>,
-    shown_key: (String, usize),
+    shown_key: (String, usize, bool, IndexSort, u64),
+    /// Bumped whenever the stats change, so `shown` is sorted again.
+    stats_gen: u64,
     /// The artist pictures batch in flight: when it went, and its first id.
     thumbs_at: Option<(Instant, String)>,
 
@@ -355,19 +439,60 @@ impl App {
         }
         let mut by_id: HashMap<String, IndexEntry> = HashMap::new();
         for a in &self.followed_artists {
-            by_id.insert(a.id.clone(), IndexEntry { id: a.id.clone(), name: a.name.clone(), albums: 0, image: a.cover(160).map(str::to_string) });
+            by_id.insert(
+                a.id.clone(),
+                IndexEntry { id: a.id.clone(), name: a.name.clone(), albums: 0, image: a.cover(160).map(str::to_string), followed: true, liked: 0, newest: String::new() },
+            );
         }
         for al in &self.saved_albums {
             for r in &al.artists {
                 let Some(id) = r.id.as_ref() else { continue };
-                by_id.entry(id.clone()).or_insert_with(|| IndexEntry { id: id.clone(), name: r.name.clone(), albums: 0, image: None }).albums += 1;
+                by_id
+                    .entry(id.clone())
+                    .or_insert_with(|| IndexEntry { id: id.clone(), name: r.name.clone(), albums: 0, image: None, followed: false, liked: 0, newest: String::new() })
+                    .albums += 1;
             }
         }
         let mut index: Vec<IndexEntry> = by_id.into_values().collect();
         index.sort_by_cached_key(|e| (sort_name(&e.name), e.id.clone()));
         self.sp.artists.index = index;
         self.sp.artists.index_key = key;
-        self.sp.artists.shown_key = (String::new(), usize::MAX);
+        self.sp.artists.shown_key = (String::new(), usize::MAX, false, IndexSort::Name, u64::MAX);
+    }
+
+    /// Liked songs and the newest date added per artist in the index, worked out again only when
+    /// the index or Liked Songs changes, and only while a sort needs them.
+    fn sp_artist_index_stats(&mut self) {
+        if !matches!(self.sp.artists.sort, IndexSort::Recent | IndexSort::Liked) {
+            return;
+        }
+        let (gen, len) = self.lists.get(LIKED).map(|l| (l.gen, l.tracks.len())).unwrap_or((0, 0));
+        let key = (self.sp.artists.index_key.clone(), gen, len);
+        if key == self.sp.artists.stats_key {
+            return;
+        }
+        let empty = Vec::new();
+        let liked = self.lists.get(LIKED).map(|l| &l.tracks).unwrap_or(&empty);
+        let stats = index_stats(liked, &self.saved_albums);
+        for e in &mut self.sp.artists.index {
+            let (n, newest) = stats.get(&e.id).cloned().unwrap_or_default();
+            e.liked = n;
+            e.newest = newest;
+        }
+        self.sp.artists.stats_key = key;
+        self.sp.artists.stats_gen += 1;
+    }
+
+    /// The index's state for the control channel: sort, Followed, how many it shows and the first few.
+    pub(in crate::app) fn artists_control_state(&self) -> serde_json::Value {
+        let st = &self.sp.artists;
+        serde_json::json!({
+            "sort": st.sort.label(),
+            "followed": st.followed_only,
+            "count": st.shown.len(),
+            "first": st.shown.iter().take(8).map(|&i| st.index[i].name.clone()).collect::<Vec<_>>(),
+            "menu": st.sort_menu,
+        })
     }
 
     fn sp_artist_picture(&self, id: &str) -> Option<String> {
@@ -402,8 +527,17 @@ impl App {
         p.rect_filled(Rect::from_min_size(pos2(col.max.x, col.min.y), vec2(1.0, col.height())), CornerRadius::ZERO, sp::DIVIDER);
         let x = col.min.x;
         let top = col.min.y;
+        // Filtered and sorted once per change of the filter, Followed, the sort or the index.
+        self.sp_artist_index_stats();
+        let f = self.sp.artists.filter.trim().to_lowercase();
+        let st = &self.sp.artists;
+        let skey = (f.clone(), st.index.len(), st.followed_only, st.sort, st.stats_gen);
+        if skey != st.shown_key {
+            self.sp.artists.shown = index_order(&st.index, &f, st.followed_only, st.sort);
+            self.sp.artists.shown_key = skey;
+        }
         let title = text(&p, x + 18.0, top + 32.0, "Artists", regular(18.0), sp::TEXT, 120.0);
-        text(&p, title.max.x + 14.0, top + 32.0, &super::thousands(self.sp.artists.index.len()), regular(12.5), sp::TEXT_SECONDARY, 80.0);
+        text(&p, title.max.x + 14.0, top + 32.0, &super::thousands(self.sp.artists.shown.len()), regular(12.5), sp::TEXT_SECONDARY, 80.0);
         let field = Rect::from_min_size(pos2(x + 14.0, top + 46.0), vec2(INDEX_W - 28.0, 26.0));
         p.rect_filled(field, CornerRadius::same(3), sp::INDEX_FIELD);
         let inner = Rect::from_min_max(pos2(field.min.x + 12.0, field.min.y + 2.0), pos2(field.max.x - 28.0, field.max.y - 2.0));
@@ -418,18 +552,35 @@ impl App {
         ui.put(inner, edit);
         icons::paint(&p, Icon::Search, pos2(field.max.x - 16.0, field.center().y), 0.8, sp::ICON_DIM);
 
-        // Filtered once per change of the filter or the index.
-        let f = self.sp.artists.filter.trim().to_lowercase();
-        let skey = (f.clone(), self.sp.artists.index.len());
-        if skey != self.sp.artists.shown_key {
-            self.sp.artists.shown = (0..self.sp.artists.index.len()).filter(|&i| f.is_empty() || self.sp.artists.index[i].name.to_lowercase().contains(&f)).collect();
-            self.sp.artists.shown_key = skey;
+        // The sort (as Albums': the value and a chevron) and Followed, a flat toggle lit gray.
+        let row_y = top + 80.0;
+        let sort_label = self.sp.artists.sort.label();
+        let sw = text_width(&p, sort_label, regular(12.5));
+        let sort_rect = Rect::from_min_max(pos2(x + 14.0, row_y), pos2(x + 18.0 + sw + 18.0, row_y + 26.0));
+        let sresp = ui.interact(sort_rect, Id::new("sp_artists_sort"), Sense::click());
+        hand(&sresp);
+        text(&p, x + 18.0, row_y + 17.5, sort_label, regular(12.5), sp::TEXT, INDEX_W);
+        icons::paint(&p, Icon::ChevronDown, pos2(x + 18.0 + sw + 10.0, row_y + 13.0), 1.0, sp::TEXT_SECONDARY);
+        if sresp.clicked() {
+            self.sp.artists.sort_menu = !self.sp.artists.sort_menu;
+        }
+        let fw = text_width(&p, "Followed", regular(12.5)) + 22.0;
+        let fol = Rect::from_min_size(pos2(x + INDEX_W - 14.0 - fw, row_y), vec2(fw, 26.0));
+        let fresp = ui.interact(fol, Id::new("sp_artists_followed"), Sense::click());
+        hand(&fresp);
+        let on = self.sp.artists.followed_only;
+        p.rect_filled(fol, CornerRadius::same(3), if on { sp::TOGGLE_ON } else { sp::INDEX_FIELD });
+        let lw = text_width(&p, "Followed", regular(12.5));
+        text(&p, fol.center().x - lw / 2.0, row_y + 17.5, "Followed", regular(12.5), if on || fresp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY }, fw);
+        if fresp.clicked() {
+            self.sp.artists.followed_only = !on;
         }
         let playing = self.player.now.as_ref().and_then(|n| n.artists.first()).and_then(|(_, id)| id.clone());
         let list = Rect::from_min_max(pos2(x, top + INDEX_TOP), col.max);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
         child.set_clip_rect(list);
         let n = self.sp.artists.shown.len();
+        let sort = self.sp.artists.sort;
         let mut open: Option<String> = None;
         egui::ScrollArea::vertical().id_salt("sp_artist_index").auto_shrink([false, false]).show_viewport(&mut child, |ui, vp| {
             ui.set_min_height(n as f32 * INDEX_ROW);
@@ -450,9 +601,9 @@ impl App {
             self.sp_request_thumbs(missing);
             for k in first..last {
                 let i = self.sp.artists.shown[k];
-                let (id, name, albums, image) = {
+                let (id, name, albums, image, liked) = {
                     let e = &self.sp.artists.index[i];
-                    (e.id.clone(), e.name.clone(), e.albums, e.image.clone())
+                    (e.id.clone(), e.name.clone(), e.albums, e.image.clone(), e.liked)
                 };
                 let row = Rect::from_min_size(pos2(origin.x, origin.y + k as f32 * INDEX_ROW), vec2(INDEX_W, INDEX_ROW));
                 let resp = ui.interact(row, Id::new(("sp_artist_index_row", &id)), Sense::click());
@@ -468,7 +619,12 @@ impl App {
                 self.sp_artist_badge(ui, pic.as_deref(), &name, pos2(row.min.x + 32.0, row.min.y + 20.0), 15.0);
                 let is_playing = playing.as_deref() == Some(id.as_str());
                 text(&p, row.min.x + 56.0, row.min.y + 19.0, &name, regular(13.5), sp::TEXT, INDEX_W - if is_playing { 90.0 } else { 70.0 });
-                let sub = if albums > 0 { plural(albums, "album", "albums") } else { "Following".into() };
+                let sub = match (sort, liked) {
+                    // Sorted by liked songs, the line says how many.
+                    (IndexSort::Liked, n) if n > 0 => plural(n, "liked song", "liked songs"),
+                    _ if albums > 0 => plural(albums, "album", "albums"),
+                    _ => "Following".into(),
+                };
                 text(&p, row.min.x + 56.0, row.min.y + 34.0, &sub, regular(11.5), if on { sp::TEXT_SECONDARY } else { sp::TEXT_TERTIARY }, INDEX_W - 70.0);
                 if is_playing {
                     icons::paint(&p, Icon::Speaker, pos2(row.max.x - 20.0, row.center().y), 0.75, sp::ACCENT_PLAYING);
@@ -478,9 +634,13 @@ impl App {
                 }
             }
             if n == 0 && !self.sp.artists.index.is_empty() {
-                text(ui.painter(), origin.x + 18.0, origin.y + 24.0, "No artists match.", regular(13.0), sp::TEXT_TERTIARY, INDEX_W - 30.0);
+                let msg = if self.sp.artists.followed_only && self.sp.artists.filter.trim().is_empty() { "You don't follow any artists." } else { "No artists match." };
+                text(ui.painter(), origin.x + 18.0, origin.y + 24.0, msg, regular(13.0), sp::TEXT_TERTIARY, INDEX_W - 30.0);
             }
         });
+        if self.sp.artists.sort_menu {
+            self.sp_artist_sort_menu(ui, sort_rect);
+        }
         if let Some(id) = open {
             self.sp.artists.current = Some(id.clone());
             self.go(Page::Artist(id));
@@ -853,7 +1013,7 @@ impl App {
                 }
                 let title_c = if playing { sp::ACCENT_PLAYING } else if sel_text { sp::SELECTION_TEXT } else { sp::TEXT };
                 text(&p, o.x + c_title, base, &t.name, regular(13.5), title_c, c_album - c_title - 16.0);
-                icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, ty + LIKED_ROW / 2.0), 0.75, if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                // Every song here is liked: no heart, as on Liked Songs.
                 text_end(&p, o.x + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else { second });
                 if resp.double_clicked() {
                     clicked = Some((start + j, true));
@@ -1029,7 +1189,7 @@ impl App {
             let liked = self.sp.artists.liked_by_album.get(&rid).copied().unwrap_or(0);
             if liked > 0 {
                 let second = if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_TERTIARY };
-                icons::paint(&p, Icon::Heart, pos2(o.x + rx - 118.0, y + RELEASE_ROW / 2.0), 0.7, if sel_text { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                icons::paint(&p, Icon::Heart, pos2(o.x + rx - 118.0, y + RELEASE_ROW / 2.0), 0.7, sp::ACCENT_LIKED);
                 text(&p, o.x + rx - 106.0, y + RELEASE_ROW / 2.0 + 4.5, &format!("{liked} liked"), regular(12.0), second, 80.0);
             }
             // + saves the release.
@@ -1076,7 +1236,7 @@ impl App {
                         }
                         text(&p, o.x + tx + 32.0, ty + 18.5, &t.name, regular(13.5), if playing { sp::ACCENT_PLAYING } else if st { sp::SELECTION_TEXT } else { sp::TEXT }, col_time - tx - 120.0);
                         if t.id.as_ref().is_some_and(|tid| self.liked_set.contains(tid)) {
-                            icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, ty + TRACK_ROW / 2.0), 0.75, if st { sp::SELECTION_TEXT_SECONDARY } else { sp::ICON_DIM });
+                            icons::paint(&p, Icon::Heart, pos2(o.x + col_time - 34.0, ty + TRACK_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                         }
                         text_end(&p, o.x + col_time + 22.0, ty + 18.5, &clock(t.duration_ms), regular(12.5), if playing { sp::ACCENT_PLAYING } else if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
                         if tresp.clicked() || tresp.double_clicked() {
@@ -1149,6 +1309,39 @@ impl App {
         }
         self.sp.artists.refs_at = Some(Instant::now());
         self.api.send(Req::ReleaseRefs(batch));
+    }
+
+    /// The index's sort menu (39), as Albums' sort menu.
+    fn sp_artist_sort_menu(&mut self, ui: &mut Ui, button: Rect) {
+        let ctx = ui.ctx().clone();
+        let at = pos2(button.min.x, button.max.y + 4.0);
+        // The click on the button itself toggles the menu (it opened in this same frame).
+        let on_button = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| button.contains(p));
+        let mut pick = None;
+        let area = egui::Area::new(Id::new("sp_artists_sort_menu")).order(egui::Order::Foreground).fixed_pos(at).show(&ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(170.0, 30.0 * IndexSort::ALL.len() as f32 + 8.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(rect, CornerRadius::same(3), sp::SURFACE_POPUP);
+            p.rect_stroke(rect, CornerRadius::same(3), egui::Stroke::new(1.0, sp::TITLE_SEPARATOR), egui::StrokeKind::Inside);
+            for (i, s) in IndexSort::ALL.into_iter().enumerate() {
+                let row = Rect::from_min_size(pos2(rect.min.x + 4.0, rect.min.y + 4.0 + 30.0 * i as f32), vec2(162.0, 30.0));
+                let resp = ui.interact(row, Id::new(("sp_artists_sort_item", i)), Sense::click());
+                if resp.hovered() {
+                    p.rect_filled(row, CornerRadius::same(2), sp::MENU_HOVER);
+                }
+                let c = if s == self.sp.artists.sort || resp.hovered() { sp::TEXT } else { sp::TEXT_SECONDARY };
+                text(p, row.min.x + 14.0, row.min.y + 19.5, s.label(), regular(13.0), c, 140.0);
+                if resp.clicked() {
+                    pick = Some(s);
+                }
+            }
+        });
+        if let Some(s) = pick {
+            self.sp.artists.sort = s;
+            self.sp.artists.sort_menu = false;
+        } else if ctx.input(|i| i.pointer.any_click()) && !area.response.hovered() && !on_button {
+            self.sp.artists.sort_menu = false;
+        }
     }
 
     fn sp_artist_order_menu(&mut self, ui: &mut Ui, button: Rect) {
@@ -1255,6 +1448,48 @@ mod tests {
         let (rows, cursors) = merge(&groups, |r| d.get(r).cloned(), Order::Newest);
         assert!(rows.is_empty());
         assert_eq!(cursors, vec![(0, 0), (1, 0)]);
+    }
+
+    fn entry(name: &str, albums: usize, followed: bool, liked: usize, newest: &str) -> IndexEntry {
+        IndexEntry { id: name.to_lowercase(), name: name.into(), albums, image: None, followed, liked, newest: newest.into() }
+    }
+
+    /// 39, 40: each sort orders by its measure with ties in name order; Followed and the filter
+    /// narrow the list first.
+    #[test]
+    fn index_sorts_and_followed() {
+        // Name order already (as the index is kept).
+        let index = vec![
+            entry("Ana Ferreira", 1, false, 1, "2026-10-28"),
+            entry("Glass Coast", 1, true, 1, "2026-10-25"),
+            entry("Kasimir", 1, true, 1, "2026-10-30"),
+            entry("The Lantern Fleet", 2, true, 11, "2026-10-31"),
+            entry("Okon", 1, true, 0, "2026-10-27"),
+            entry("Sable Twins", 1, false, 2, "2026-10-31"),
+        ];
+        let names = |v: Vec<usize>| v.into_iter().map(|i| index[i].name.as_str()).collect::<Vec<_>>().join(", ");
+        assert_eq!(names(index_order(&index, "", false, IndexSort::Name)), "Ana Ferreira, Glass Coast, Kasimir, The Lantern Fleet, Okon, Sable Twins");
+        assert_eq!(names(index_order(&index, "", false, IndexSort::Liked)), "The Lantern Fleet, Sable Twins, Ana Ferreira, Glass Coast, Kasimir, Okon");
+        assert_eq!(names(index_order(&index, "", false, IndexSort::Recent)), "The Lantern Fleet, Sable Twins, Kasimir, Ana Ferreira, Okon, Glass Coast");
+        assert_eq!(names(index_order(&index, "", false, IndexSort::Albums)), "The Lantern Fleet, Ana Ferreira, Glass Coast, Kasimir, Okon, Sable Twins");
+        assert_eq!(names(index_order(&index, "", true, IndexSort::Liked)), "The Lantern Fleet, Glass Coast, Kasimir, Okon");
+        assert_eq!(names(index_order(&index, "a", true, IndexSort::Name)), "Glass Coast, Kasimir, The Lantern Fleet");
+    }
+
+    /// Liked songs count every artist on the song; the newest date is the later of a liked song
+    /// and a saved album.
+    #[test]
+    fn index_stats_counts_and_dates() {
+        use crate::model::ArtistRef;
+        let by = |ids: &[&str]| ids.iter().map(|id| ArtistRef { id: Some(id.to_string()), ..Default::default() }).collect::<Vec<_>>();
+        let liked = vec![
+            Track { artists: by(&["a", "b"]), added_at: Some("2026-10-01".into()), ..Default::default() },
+            Track { artists: by(&["a"]), added_at: Some("2026-10-05".into()), ..Default::default() },
+        ];
+        let saved = vec![Album { artists: by(&["b"]), added_at: Some("2026-10-20T08:00:00Z".into()), ..Default::default() }];
+        let st = index_stats(&liked, &saved);
+        assert_eq!(st["a"], (2, "2026-10-05".to_string()));
+        assert_eq!(st["b"], (1, "2026-10-20T08:00:00Z".to_string()));
     }
 
     #[test]

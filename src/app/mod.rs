@@ -1311,7 +1311,10 @@ impl App {
         let play_log = std::sync::Arc::new(play_log);
         crate::tmark("home+plays");
         let volume = vol_pct_to_raw(settings.volume as f32);
-        let side = settings.lyrics_open.then_some(SideTab::Lyrics);
+        // SpotPlayer's dock is never hidden: open on the tab it was left on (Queue the first time).
+        let side = Some(if settings.dock_tab == 2 { SideTab::Lyrics } else { SideTab::Queue });
+        let dock_history = settings.dock_tab == 0;
+        let dock_collapsed = settings.dock_collapsed;
         let settings_library_grid = settings.library_grid;
         // La consulta de versiones espera unos segundos para no competir con el arranque.
         let update_check_at = settings.update_check.then(|| Instant::now() + Duration::from_secs(5));
@@ -1621,7 +1624,7 @@ impl App {
             player_more_at: None,
             song_more: None,
             song_more_req: None,
-            queue_recent: false,
+            queue_recent: dock_history,
             queue_drag: None,
             queue_refresh: Vec::new(),
             add_from_bar: false,
@@ -1662,7 +1665,7 @@ impl App {
             diag_started: None,
             diag_step: 0,
             actions: Vec::new(),
-            sp: spotplayer::State::default(),
+            sp: spotplayer::State::with_dock(dock_collapsed),
         };
         app.apply_theme(ctx);
         if let Some(snap) = snapshot {
@@ -1899,7 +1902,7 @@ impl App {
                     self.last_play = Some(PlayTarget::Tracks { uris: tracks.iter().map(|t| t.uri.clone()).collect(), index: Some(0), shuffle: false, context: None });
                     self.last_play_page = Some(Page::Liked);
                     self.queue = Some(QueueResponse { currently_playing: Some(tracks[0].clone()), queue: tracks[1..].to_vec() });
-                    self.side = Some(SideTab::Queue);
+                    self.sp_dock_show(spotplayer::DockTab::Queue);
                     self.queue_frozen = true;
                 }
             }
@@ -1956,12 +1959,13 @@ impl App {
             _ => {}
         }
         match side {
-            Some("queue") => self.side = Some(SideTab::Queue),
-            Some("lyrics") => self.side = Some(SideTab::Lyrics),
-            // `--side none`: capturas sin panel lateral y sin guardar ajustes al salir.
+            Some("queue") => self.sp_dock_show(spotplayer::DockTab::Queue),
+            Some("lyrics") => self.sp_dock_show(spotplayer::DockTab::Lyrics),
+            // `--side none`: capturas sin guardar ajustes al salir. SpotPlayer's dock is never
+            // hidden: it collapses to its rail.
             Some("none") => {
                 if page != Some("queue:demo") {
-                    self.side = None;
+                    self.sp_dock_collapse();
                 }
                 self.ephemeral = true;
             }
@@ -4394,7 +4398,7 @@ impl App {
         self.ensure_media();
         self.media_dirty = true;
         self.queue_at = Instant::now() - Duration::from_secs(60);
-        if self.side == Some(SideTab::Lyrics) {
+        if self.dock_shows(SideTab::Lyrics) {
             self.ensure_lyrics();
         }
     }
@@ -6476,7 +6480,7 @@ impl App {
             // La cola se refresca a menudo solo cuando controlamos otro dispositivo; en local
             // cambia poco y cada consulta gasta presupuesto de la Web API.
             let queue_interval = if self.player.remote.is_some() { 6 } else { 20 };
-            if self.side == Some(SideTab::Queue) && self.queue_at.elapsed() > Duration::from_secs(queue_interval)
+            if self.dock_shows(SideTab::Queue) && self.queue_at.elapsed() > Duration::from_secs(queue_interval)
             {
                 self.queue_at = Instant::now();
                 self.api.send(Req::Queue);
@@ -6485,7 +6489,7 @@ impl App {
             if let Some(&at) = self.queue_refresh.first() {
                 if Instant::now() >= at {
                     self.queue_refresh.remove(0);
-                    if self.side == Some(SideTab::Queue) {
+                    if self.dock_shows(SideTab::Queue) {
                         self.queue_at = Instant::now();
                         self.api.send(Req::Queue);
                     }
@@ -6503,7 +6507,7 @@ impl App {
             // Barra de progreso: una vez por segundo (el tiempo cambia por segundos). Letras
             // sincronizadas: justo cuando cambia la línea, no a intervalos fijos.
             let mut delay = Duration::from_millis(1000);
-            if self.side == Some(SideTab::Lyrics) {
+            if self.dock_shows(SideTab::Lyrics) {
                 if let Some(l) = self.lyrics.as_ref().filter(|l| l.synced()) {
                     let pos = self.player.position();
                     if let Some(next) = l.lines.iter().map(|x| x.start_ms).find(|&s| s > pos) {
@@ -8608,16 +8612,15 @@ impl App {
         }
     }
 
+    /// Nanofy's side panel toggle. In SpotPlayer the panel is the dock, which is never hidden: a
+    /// second press collapses it to its rail (18b).
     pub fn toggle_side(&mut self, tab: SideTab) {
-        if self.side == Some(tab) {
-            self.side = None;
-        } else {
-            self.side = Some(tab);
-            match tab {
-                SideTab::Queue => self.queue_at = Instant::now() - Duration::from_secs(60),
-                SideTab::Lyrics => self.ensure_lyrics(),
-            }
-        }
+        let dock = match tab {
+            SideTab::Queue if self.queue_recent && self.side == Some(SideTab::Queue) => spotplayer::DockTab::History,
+            SideTab::Queue => spotplayer::DockTab::Queue,
+            SideTab::Lyrics => spotplayer::DockTab::Lyrics,
+        };
+        self.sp_dock_toggle(dock);
     }
 
     pub fn run_search(&mut self) {
@@ -8959,8 +8962,8 @@ impl App {
             Shortcut::Shuffle => self.toggle_shuffle(),
             Shortcut::Repeat => self.cycle_repeat(),
             Shortcut::Mute => self.toggle_mute(),
-            Shortcut::Queue => self.toggle_side(SideTab::Queue),
-            Shortcut::Lyrics => self.toggle_side(SideTab::Lyrics),
+            Shortcut::Queue => self.sp_dock_toggle(spotplayer::DockTab::Queue),
+            Shortcut::Lyrics => self.sp_dock_toggle(spotplayer::DockTab::Lyrics),
             Shortcut::NewPlaylist => {
                 if self.logged_in() {
                     self.actions.push(Action::OpenEditor(None));
@@ -9070,6 +9073,8 @@ impl crate::shell::UiApp for App {
         if !self.ephemeral {
             self.settings.volume = vol_raw_to_pct(self.player.volume).round() as u8;
             self.settings.lyrics_open = self.side == Some(SideTab::Lyrics);
+            self.settings.dock_tab = self.sp_dock_tab().index();
+            self.settings.dock_collapsed = self.sp.dock.collapsed;
             self.settings.save(&self.paths);
         }
         // La versión nueva ya ocupa su sitio: se abre ya, antes de la despedida a Spotify y de

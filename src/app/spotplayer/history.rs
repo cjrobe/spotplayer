@@ -423,7 +423,7 @@ impl App {
                             }
                             text_end(&p, dx + col_time + 22.0, base, &clock(t.duration_ms), regular(12.5), if st { sp::SELECTION_TEXT_SECONDARY } else { sp::TEXT_SECONDARY });
                             if t.id.as_ref().is_some_and(|id| self.liked_set.contains(id)) {
-                                icons::paint(&p, Icon::Heart, pos2(dx + col_time - 34.0, o.y + ty + PAGE_ROW / 2.0), 0.75, if st { sp::SELECTION_ICON } else { sp::ICON_DIM });
+                                icons::paint(&p, Icon::Heart, pos2(dx + col_time - 34.0, o.y + ty + PAGE_ROW / 2.0), 0.75, sp::ACCENT_LIKED);
                             }
                             if resp.double_clicked() {
                                 picked = Some((i, true));

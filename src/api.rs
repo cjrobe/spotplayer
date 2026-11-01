@@ -2582,6 +2582,7 @@ impl Client {
                 .to_string(),
             ),
             tracks: Some(Paging { items: tracks, next: None, total }),
+            added_at: None,
         })
     }
 
@@ -3726,7 +3727,15 @@ impl Client {
                 req,
                 "liked",
                 &format!("{BASE}/me/tracks?limit=50"),
-                |i| i.track,
+                |i| {
+                    // When it was liked: SpotPlayer's Artists sort (Recently added) reads it.
+                    i.track.map(|mut t| {
+                        if t.added_at.is_none() {
+                            t.added_at = i.added_at;
+                        }
+                        t
+                    })
+                },
                 ui,
             ),
             Req::LikedRecent => {
@@ -3765,6 +3774,7 @@ impl Client {
                     .map(|s| {
                         let mut a = s.album;
                         a.tracks = None;
+                        a.added_at = s.added_at;
                         a
                     })
                     .collect(),

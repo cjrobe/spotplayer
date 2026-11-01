@@ -323,11 +323,17 @@ pub struct Paging<T> {
 pub struct SavedTrack {
     #[serde(default)]
     pub track: Option<Track>,
+    /// When it was liked (the Web API gives it beside the track).
+    #[serde(default)]
+    pub added_at: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct SavedAlbum {
     pub album: Album,
+    /// When it was saved (the Web API gives it beside the album).
+    #[serde(default)]
+    pub added_at: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -353,6 +359,9 @@ pub struct Album {
     pub album_type: Option<String>,
     #[serde(default)]
     pub tracks: Option<Paging<Track>>,
+    /// When a saved album was saved (SpotPlayer's Artists sort, Recently added).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_at: Option<String>,
 }
 
 impl Album {

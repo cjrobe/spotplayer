@@ -1,5 +1,6 @@
 //! The seek row (progress and volume, ending at the queue dock) and the full-width control bar
-//! (transport cells, what's playing, time, format chips, toggles, menu). Locked mockup 01.
+//! (transport cells, what's playing, time, format chips, then liked, shuffle and repeat). Locked
+//! mockup 01; since 18b without the queue toggle and the menu cell (37).
 //!
 //! Seeking: the thumb and the time follow the pointer in the frame that handles it. While the
 //! drag goes on, the audio follows too (live scrubbing), one seek at a time: the next goes only
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 
 use super::super::theme::sp;
-use super::super::{Action, App, PlayState, Repeat, SideTab};
+use super::super::{Action, App, PlayState, Repeat};
 use super::icons::{self, Icon};
 use super::{clock, hand, regular, text, text_width};
 use crate::config::{vol_pct_to_raw, vol_raw_to_pct};
@@ -191,54 +192,28 @@ impl App {
             }
         }
 
-        // Right: queue, liked, shuffle, repeat, then the menu cell.
+        // Right: liked, shuffle, repeat. Since 18b there's no queue toggle (the dock is never
+        // hidden; its rail opens it) and no menu cell (SpotPlayer ˅ in the title bar opens that menu).
         let rx = r.max.x;
-        p.rect_filled(Rect::from_min_size(pos2(rx - CELL, r.min.y), vec2(1.5, r.height())), CornerRadius::ZERO, sp::DIVIDER);
-        let menu_cell = Rect::from_min_max(pos2(rx - CELL, r.min.y), r.max);
-        let menu = ui.interact(menu_cell, Id::new("sp_menu_cell"), Sense::click());
-        if menu.hovered() {
-            p.rect_filled(menu_cell, CornerRadius::ZERO, sp::SURFACE_CELL);
-        }
-        hand(&menu);
-        icons::paint(&p, Icon::Menu, menu_cell.center(), 1.0, sp::TEXT);
-        if menu.clicked() {
-            self.sp.app_menu = if self.sp.app_menu.is_some() { None } else { Some(pos2(rx - 200.0, r.min.y - 4.0 * 30.0 - 8.0)) };
-        }
-
         let liked = self.player.liked == Some(true);
         let repeat_on = self.player.repeat != Repeat::Off;
-        // Lit whenever the dock is open, on any of its tabs.
-        let queue_open = self.side.is_some();
         let buttons = [
-            (rx - CELL - 210.0, Icon::Queue, queue_open),
-            (rx - CELL - 168.0, if liked { Icon::Heart } else { Icon::HeartOutline }, liked),
-            (rx - CELL - 126.0, Icon::Shuffle, self.player.shuffle),
-            (rx - CELL - 84.0, Icon::Repeat, repeat_on),
+            (rx - 116.0, if liked { Icon::Heart } else { Icon::HeartOutline }, liked),
+            (rx - 74.0, Icon::Shuffle, self.player.shuffle),
+            (rx - 32.0, Icon::Repeat, repeat_on),
         ];
         for (bx, icon, on) in buttons {
             let c = pos2(bx, cy);
-            let resp = ui.interact(Rect::from_center_size(c, vec2(32.0, 32.0)), Id::new(("sp_toggle", bx as i32)), Sense::click());
+            let resp = ui.interact(Rect::from_center_size(c, vec2(32.0, 32.0)), Id::new(("sp_toggle", icon_id(icon))), Sense::click());
             hand(&resp);
-            if icon == Icon::Queue && on {
-                // The open dock: PotPlayer's lit square.
-                p.rect_filled(Rect::from_center_size(c, vec2(26.0, 26.0)), CornerRadius::same(3), sp::ACCENT_PLAYING);
-                icons::paint(&p, icon, c, 1.0, sp::SURFACE_CONTROLS);
-            } else {
-                let color = if on { sp::ACCENT_PLAYING } else if resp.hovered() { sp::TEXT } else { sp::ICON };
-                icons::paint(&p, icon, c, 1.0, color);
-            }
+            let lit = if icon == Icon::Heart { sp::ACCENT_LIKED } else { sp::ACCENT_PLAYING };
+            let color = if on { lit } else if resp.hovered() { sp::TEXT } else { sp::ICON };
+            icons::paint(&p, icon, c, 1.0, color);
             if self.player.repeat == Repeat::Track && icon == Icon::Repeat {
                 text(&p, bx + 9.0, cy - 5.0, "1", regular(9.0), sp::ACCENT_PLAYING, 10.0);
             }
             if resp.clicked() {
                 match icon {
-                    Icon::Queue => {
-                        if self.side.is_some() {
-                            self.side = None;
-                        } else {
-                            self.toggle_side(SideTab::Queue);
-                        }
-                    }
                     Icon::Heart | Icon::HeartOutline => {
                         if let Some(id) = self.player.now.as_ref().and_then(|n| n.id.clone()) {
                             self.actions.push(Action::Like(id, !liked));
@@ -249,5 +224,14 @@ impl App {
                 }
             }
         }
+    }
+}
+
+/// A stable id for a control-bar toggle (the heart changes icon when it's liked).
+fn icon_id(icon: Icon) -> u8 {
+    match icon {
+        Icon::Heart | Icon::HeartOutline => 0,
+        Icon::Shuffle => 1,
+        _ => 2,
     }
 }

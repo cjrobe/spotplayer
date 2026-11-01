@@ -47,6 +47,9 @@ pub mod sp {
 
     /// Lo que suena, el relleno del avance y del volumen, los conmutadores encendidos.
     pub const ACCENT_PLAYING: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
+    /// The heart on a liked song, in every song list and on the control bar. The same yellow as
+    /// `ACCENT_PLAYING` for now, named on its own so it can be retuned.
+    pub const ACCENT_LIKED: Color32 = Color32::from_rgb(0xf2, 0xd2, 0x1b);
     /// La franja de la selección en la lista que tiene el foco.
     pub const ACCENT_SELECTION: Color32 = Color32::from_rgb(0x21, 0x39, 0x5b);
     pub const SELECTION_TEXT: Color32 = Color32::from_rgb(0xff, 0xff, 0xff);

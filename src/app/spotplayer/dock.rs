@@ -1,5 +1,8 @@
 //! The docked queue (right of the page, from the title bar down to the control bar). Tabs:
-//! History (`history.rs`), Queue and Lyrics (`lyrics.rs`). On the Queue tab, "Playing from"
+//! History (`history.rs`), Queue and Lyrics (`lyrics.rs`). Since 18b the dock is never hidden:
+//! the chevron at the tab bar's right end collapses it to a 44-point rail with the three tabs'
+//! icons, and a click on one opens it again on that tab (37, 38). Which tab and whether it's
+//! collapsed are kept with the settings. On the Queue tab, "Playing from"
 //! with a count of the songs the tab holds; the list; a footer with move buttons, CLEAR, SAVE and
 //! a filter (locked mockups 01 and 13).
 //!
@@ -20,7 +23,7 @@ use egui::{pos2, vec2, CornerRadius, Id, Rect, Sense, Ui};
 use super::super::theme::sp;
 use super::super::{App, Page, SideTab};
 use super::icons::{self, Icon};
-use super::{clock, hand, regular, semibold, text, text_end, Focus, DOCK_EDGE};
+use super::{clock, hand, regular, semibold, text, text_end, Focus, COLLAPSE_W, DOCK_EDGE};
 use crate::api::Req;
 use crate::model::Track;
 
@@ -39,6 +42,8 @@ pub struct DockState {
     pub play_next: Option<(String, u8)>,
     /// SAVE: the new playlist's name and the songs it gets once Spotify has made it.
     pub save_pending: Option<(String, Vec<String>)>,
+    /// Collapsed to the rail (the dock is never hidden).
+    pub collapsed: bool,
 }
 
 /// The dock's tabs (23–25; 13 and earlier show the first two).
@@ -50,6 +55,25 @@ pub enum DockTab {
 }
 
 impl DockTab {
+    pub(in crate::app) const ALL: [DockTab; 3] = [DockTab::History, DockTab::Queue, DockTab::Lyrics];
+
+    fn icon(self) -> Icon {
+        match self {
+            DockTab::History => Icon::Clock,
+            DockTab::Queue => Icon::Queue,
+            DockTab::Lyrics => Icon::Lyrics,
+        }
+    }
+
+    /// How the settings keep it (`dock_tab`).
+    pub(in crate::app) fn index(self) -> u8 {
+        match self {
+            DockTab::History => 0,
+            DockTab::Queue => 1,
+            DockTab::Lyrics => 2,
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             DockTab::History => "History",
@@ -204,20 +228,66 @@ impl App {
         }
     }
 
-    /// Opens the dock on `tab`.
+    /// Opens the dock on `tab` (expanding it from the rail).
     pub(in crate::app) fn sp_dock_show(&mut self, tab: DockTab) {
         self.sp.dock.selected = None;
-        match tab {
-            DockTab::Lyrics => {
-                if self.side != Some(SideTab::Lyrics) {
-                    self.toggle_side(SideTab::Lyrics);
-                }
+        let was_collapsed = std::mem::take(&mut self.sp.dock.collapsed);
+        let side = if tab == DockTab::Lyrics { SideTab::Lyrics } else { SideTab::Queue };
+        if tab != DockTab::Lyrics {
+            self.queue_recent = tab == DockTab::History;
+        }
+        if self.side != Some(side) || was_collapsed {
+            self.side = Some(side);
+            match side {
+                // What's next may have moved on while the Queue tab wasn't showing.
+                SideTab::Queue => self.queue_at = std::time::Instant::now() - std::time::Duration::from_secs(60),
+                SideTab::Lyrics => self.ensure_lyrics(),
             }
-            _ => {
-                self.queue_recent = tab == DockTab::History;
-                if self.side != Some(SideTab::Queue) {
-                    self.toggle_side(SideTab::Queue);
-                }
+        }
+    }
+
+    /// The tab's shortcut (L for Lyrics, Nanofy's queue shortcut): opens the dock on it, or, when
+    /// it's already showing, collapses the dock to its rail. Never hides it.
+    pub(in crate::app) fn sp_dock_toggle(&mut self, tab: DockTab) {
+        if !self.sp.dock.collapsed && self.sp_dock_tab() == tab {
+            self.sp_dock_collapse();
+        } else {
+            self.sp_dock_show(tab);
+        }
+    }
+
+    /// Collapses the dock to its rail; the tab it was on is kept.
+    pub(in crate::app) fn sp_dock_collapse(&mut self) {
+        self.sp.dock.collapsed = true;
+        if self.sp.focus == Focus::Dock {
+            self.sp.focus = Focus::Page;
+        }
+    }
+
+    /// Whether the dock is open on Nanofy's side panel `tab` (and not collapsed): the queue and
+    /// lyrics are only kept fresh while they show.
+    pub(in crate::app) fn dock_shows(&self, tab: SideTab) -> bool {
+        self.side == Some(tab) && !self.sp.dock.collapsed
+    }
+
+    /// The collapsed dock (37): the three tabs' icons stacked at the top of a rail.
+    pub(in crate::app) fn sp_dock_rail(&mut self, ui: &mut Ui) {
+        let full = ui.max_rect();
+        let p = ui.painter().clone();
+        p.rect_filled(Rect::from_min_size(full.min, vec2(DOCK_EDGE, full.height())), CornerRadius::ZERO, sp::DIVIDER);
+        let x0 = full.min.x + DOCK_EDGE;
+        let w = full.max.x - x0;
+        for (i, tab) in DockTab::ALL.into_iter().enumerate() {
+            let cell = Rect::from_min_size(pos2(x0, full.min.y + 44.0 * i as f32), vec2(w, 44.0));
+            let resp = ui.interact(cell, Id::new(("sp_dock_rail", i)), Sense::click());
+            hand(&resp);
+            if resp.hovered() {
+                p.rect_filled(cell, CornerRadius::ZERO, sp::SURFACE_CELL);
+            }
+            icons::paint(&p, tab.icon(), cell.center(), 0.9, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
+            if resp.clicked() {
+                self.sp_dock_show(tab);
+                ui.ctx().request_repaint();
             }
         }
     }
@@ -229,12 +299,13 @@ impl App {
         let r = Rect::from_min_max(pos2(full.min.x + DOCK_EDGE, full.min.y), full.max);
         let w = r.width();
 
-        // Tabs: History, Queue, Lyrics.
+        // Tabs: History, Queue, Lyrics, sharing the width less the collapse cell at the right end.
         let tabs = Rect::from_min_size(r.min, vec2(w, 44.0));
         p.rect_filled(tabs, CornerRadius::ZERO, sp::SURFACE_BAR);
         let current = self.sp_dock_tab();
-        for (i, tab) in [DockTab::History, DockTab::Queue, DockTab::Lyrics].into_iter().enumerate() {
-            let cell = Rect::from_min_size(pos2(r.min.x + w / 3.0 * i as f32, r.min.y), vec2(w / 3.0, 44.0));
+        let tab_w = (w - COLLAPSE_W) / 3.0;
+        for (i, tab) in DockTab::ALL.into_iter().enumerate() {
+            let cell = Rect::from_min_size(pos2(r.min.x + tab_w * i as f32, r.min.y), vec2(tab_w, 44.0));
             let on = tab == current;
             if on {
                 p.rect_filled(Rect::from_min_max(pos2(cell.min.x, cell.min.y + 2.0), cell.max), CornerRadius::ZERO, sp::SURFACE_DOCK);
@@ -243,10 +314,23 @@ impl App {
             hand(&resp);
             let label = tab.label();
             let tw = super::text_width(&p, label, regular(14.0));
-            text(&p, cell.center().x - tw / 2.0, cell.min.y + 28.0, label, regular(14.0), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, w / 3.0);
+            text(&p, cell.center().x - tw / 2.0, cell.min.y + 28.0, label, regular(14.0), if on { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF }, tab_w);
             if resp.clicked() && !on {
                 self.sp_dock_show(tab);
             }
+        }
+        // Collapse to the rail (38): a chevron pointing at the window's edge.
+        let cell = Rect::from_min_max(pos2(r.max.x - COLLAPSE_W, r.min.y), pos2(r.max.x, r.min.y + 44.0));
+        let resp = ui.interact(cell, Id::new("sp_dock_collapse"), Sense::click());
+        hand(&resp);
+        if resp.hovered() {
+            p.rect_filled(cell, CornerRadius::ZERO, sp::SURFACE_CELL);
+        }
+        icons::paint(&p, Icon::ChevronRight, cell.center(), 1.3, if resp.hovered() { sp::DOCK_TAB_ON } else { sp::DOCK_TAB_OFF });
+        if resp.clicked() {
+            self.sp_dock_collapse();
+            ui.ctx().request_repaint();
+            return;
         }
         let below = Rect::from_min_max(pos2(r.min.x, tabs.max.y), r.max);
         match current {
